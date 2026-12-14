@@ -1,389 +1,414 @@
-// DUSKLINE fish art — painterly procedural fish, one body plan per shape.
-// Local space: head points +x, tail at -x, origin at body centre.
-// opts: { flip, silhouette:'#hex', alpha, rim:'rgba(...)', detail:true }
+// Fish illustration: every species painted with canvas paths, no assets.
+// drawFish centres the fish at (x, y); head points +x unless opts.flip.
+// opts: { flip, silhouette (colour string), alpha }
 //
-// Revision notes (v4 painterly pass):
-//  - The Moon Koi is the cover hero, so its vermilion patches are kept
-//    deliberately separated: white flank must stay visible between them or
-//    the fish reads as a plain red goldfish at thumbnail size.
-//  - Every species shares the same light model (dark back, lit flank, pale
-//    belly, warm rim along the spine) so log icons, guide icons, the
-//    underwater school and the hero fish all belong to one painting.
-//  - Silhouette mode skips pattern and detail entirely; it is used for the
-//    shadow school and the hero fish's water reflection.
+// Anatomy notes (v5 pass): the Moon Koi must read ivory-first with red
+// patches as accents, never a solid red body; its tail is a flowing fan
+// narrower than the body depth, and the barbels are short, thick and
+// drooping at the mouth corners so they never read as antennae. The
+// mouth is a dark puckered ring so the hook and line junction stay
+// legible at thumbnail size.
 import { hashNoise } from './random.js';
 
-function hexRgb(hex) {
-  const n = parseInt(hex.slice(1), 16);
-  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
-}
-function mix(a, b, t) {
-  const A = hexRgb(a), B = hexRgb(b);
-  return 'rgb(' + A.map((v, i) => Math.round(v + (B[i] - v) * t)).join(',') + ')';
-}
-function rgba(hex, a) {
-  const c = hexRgb(hex);
-  return 'rgba(' + c[0] + ',' + c[1] + ',' + c[2] + ',' + a + ')';
-}
-
-const HEIGHT = { round: 0.44, koi: 0.35, bass: 0.38, catfish: 0.31, slim: 0.27, pike: 0.23 };
+const PLANS = {
+  round:   { depth: 0.46, head: 0.34, tail: 0.30 },
+  slim:    { depth: 0.30, head: 0.30, tail: 0.26 },
+  bass:    { depth: 0.42, head: 0.38, tail: 0.28 },
+  pike:    { depth: 0.26, head: 0.42, tail: 0.24 },
+  catfish: { depth: 0.34, head: 0.44, tail: 0.24 },
+  koi:     { depth: 0.285, head: 0.30, tail: 0.28 },
+};
 
 export function mouthPos(x, y, len, angle, flip) {
-  const dir = flip ? -1 : 1;
-  const lx = dir * len * 0.5, ly = len * 0.015;
-  const c = Math.cos(angle), s = Math.sin(angle);
-  return { x: x + lx * c - ly * s, y: y + lx * s + ly * c };
+  const d = len * 0.5;
+  const a = flip ? Math.PI + angle : angle;
+  return { x: x + Math.cos(a) * d, y: y + Math.sin(a) * d };
 }
 
-function bodyPath(ctx, L, Hh, shape) {
-  const nose = shape === 'pike' ? 0.54 : 0.5;
-  const ped = -0.36;
+function bodyPath(ctx, L, plan) {
+  const h = L * plan.depth;
+  const nose = L * 0.5, tailBase = -L * (0.5 - plan.tail);
   ctx.beginPath();
-  ctx.moveTo(L * nose, L * 0.01);
-  ctx.bezierCurveTo(L * 0.34, -Hh * 0.62, L * 0.02, -Hh * 0.58, L * -0.2, -Hh * 0.34);
-  ctx.bezierCurveTo(L * -0.3, -Hh * 0.2, L * ped, -Hh * 0.13, L * ped, -Hh * 0.1);
-  ctx.lineTo(L * ped, Hh * 0.1);
-  ctx.bezierCurveTo(L * -0.28, Hh * 0.3, L * -0.05, Hh * 0.56, L * 0.2, Hh * 0.5);
-  ctx.bezierCurveTo(L * 0.38, Hh * 0.44, L * 0.47, Hh * 0.22, L * nose, L * 0.01);
+  ctx.moveTo(nose, 0);
+  ctx.bezierCurveTo(nose - L * plan.head * 0.55, -h * 0.92,
+    L * 0.08, -h, tailBase + L * 0.10, -h * 0.30);
+  ctx.quadraticCurveTo(tailBase, -h * 0.12, tailBase, 0);
+  ctx.quadraticCurveTo(tailBase, h * 0.12, tailBase + L * 0.10, h * 0.30);
+  ctx.bezierCurveTo(L * 0.08, h * 0.96,
+    nose - L * plan.head * 0.55, h * 0.86, nose, 0);
   ctx.closePath();
+  return { h, nose, tailBase };
 }
 
-function tailFin(ctx, L, Hh, sp, sil, hero) {
-  // Hero koi keeps a shorter, broader flowing tail so the whole fish fits
-  // the scene with its head turned back toward the angler.
-  const flow = sp.shape === 'koi' ? (hero ? 1.08 : 1.35) : 1.0;
-  const spread = Hh * (sp.shape === 'koi' ? (hero ? 1.02 : 0.95) : 0.78);
-  ctx.beginPath();
-  ctx.moveTo(-L * 0.34, -Hh * 0.08);
-  ctx.bezierCurveTo(-L * 0.46, -spread * 0.75, -L * 0.56 * flow, -spread, -L * 0.62 * flow, -spread * 0.92);
-  ctx.bezierCurveTo(-L * 0.52 * flow, -spread * 0.35, -L * 0.5 * flow, -Hh * 0.06, -L * 0.47 * flow, 0);
-  ctx.bezierCurveTo(-L * 0.5 * flow, Hh * 0.06, -L * 0.52 * flow, spread * 0.35, -L * 0.62 * flow, spread * 0.92);
-  ctx.bezierCurveTo(-L * 0.56 * flow, spread, -L * 0.46, spread * 0.75, -L * 0.34, Hh * 0.08);
-  ctx.closePath();
-  if (sil) { ctx.fillStyle = sil; ctx.fill(); return; }
-  const g = ctx.createLinearGradient(-L * 0.62 * flow, 0, -L * 0.32, 0);
-  g.addColorStop(0, rgba(sp.fin, sp.shape === 'koi' ? 0.55 : 0.85));
-  g.addColorStop(1, rgba(sp.fin, 0.95));
+function tailFin(ctx, L, plan, sp, sil) {
+  const tb = -L * (0.5 - plan.tail), spread = L * plan.depth * (sp.shape === 'koi' ? 0.94 : 0.95);
+  const g = ctx.createLinearGradient(tb, 0, -L * 0.52, 0);
+  g.addColorStop(0, sil || sp.fin);
+  g.addColorStop(1, sil || (sp.shape === 'koi' ? '#f2a58e' : sp.accent));
   ctx.fillStyle = g;
-  ctx.fill();
-  ctx.strokeStyle = rgba(sp.accent, 0.35);
+  const keep = ctx.globalAlpha;
+  ctx.globalAlpha = keep * (sp.shape === 'koi' ? 0.92 : 1);
+  ctx.beginPath();
+  ctx.moveTo(tb + L * 0.03, 0);
+  ctx.bezierCurveTo(tb - L * 0.10, -spread * 0.55, -L * 0.50, -spread, -L * 0.52, -spread * 1.02);
+  ctx.bezierCurveTo(-L * 0.46, -spread * 0.38, -L * 0.45, -spread * 0.16, -L * 0.44, 0);
+  ctx.bezierCurveTo(-L * 0.45, spread * 0.16, -L * 0.46, spread * 0.38, -L * 0.52, spread * 1.02);
+  ctx.bezierCurveTo(-L * 0.50, spread, tb - L * 0.10, spread * 0.55, tb + L * 0.03, 0);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = sil || 'rgba(60,30,20,0.28)';
   ctx.lineWidth = Math.max(1, L * 0.006);
   for (let i = -3; i <= 3; i++) {
     ctx.beginPath();
-    ctx.moveTo(-L * 0.35, 0);
-    ctx.quadraticCurveTo(-L * 0.5 * flow, i * spread * 0.16, -L * 0.6 * flow, i * spread * 0.27);
+    ctx.moveTo(tb, 0);
+    ctx.quadraticCurveTo(-L * 0.42, i * spread * 0.20, -L * 0.505, i * spread * 0.30);
     ctx.stroke();
   }
-  if (sp.shape === 'koi') {
-    ctx.beginPath();
-    ctx.ellipse(-L * 0.4, -Hh * 0.05, L * 0.09, Hh * 0.2, 0.3, 0, 6.29);
-    ctx.fillStyle = rgba(sp.accent, 0.5);
-    ctx.fill();
-  }
+  ctx.globalAlpha = keep;
 }
 
-function dorsalFin(ctx, L, Hh, sp, sil) {
-  const tall = sp.shape === 'round' || sp.shape === 'bass' ? 0.34 : 0.24;
-  ctx.beginPath();
-  ctx.moveTo(L * 0.22, -Hh * 0.5);
-  ctx.bezierCurveTo(L * 0.1, -Hh * (0.5 + tall), L * -0.12, -Hh * (0.48 + tall * 0.8), L * -0.26, -Hh * 0.3);
-  ctx.bezierCurveTo(L * -0.1, -Hh * 0.44, L * 0.08, -Hh * 0.52, L * 0.22, -Hh * 0.5);
-  ctx.closePath();
-  ctx.fillStyle = sil || rgba(sp.fin, 0.88);
-  ctx.fill();
-  if (!sil) {
-    ctx.strokeStyle = rgba(sp.accent, 0.3);
-    ctx.lineWidth = Math.max(1, L * 0.005);
-    for (let i = 0; i < 6; i++) {
-      const fx = L * (0.18 - i * 0.075);
-      ctx.beginPath();
-      ctx.moveTo(fx, -Hh * 0.5);
-      ctx.quadraticCurveTo(fx - L * 0.02, -Hh * 0.68, fx - L * 0.045, -Hh * (0.62 + tall * 0.5));
-      ctx.stroke();
-    }
-  }
-}
-
-function sideFin(ctx, L, Hh, sp, sil, back, hero) {
-  const bx = back ? -L * 0.08 : L * 0.16;
-  const by = back ? Hh * 0.34 : Hh * 0.16;
-  const fl = L * (sp.shape === 'koi' ? (hero && !back ? 0.34 : 0.24) : 0.17);
-  ctx.beginPath();
-  ctx.moveTo(bx, by);
-  ctx.bezierCurveTo(bx - fl * 0.5, by + fl * 0.55, bx - fl * 1.05, by + fl * 0.8, bx - fl * 1.15, by + fl * 0.62);
-  ctx.bezierCurveTo(bx - fl * 0.75, by + fl * 0.28, bx - fl * 0.35, by + fl * 0.1, bx, by);
-  ctx.closePath();
-  ctx.fillStyle = sil || rgba(sp.fin, back ? 0.75 : 0.92);
-  ctx.fill();
-  if (!sil && sp.shape === 'koi') {
-    ctx.beginPath();
-    ctx.ellipse(bx - fl * 0.35, by + fl * 0.3, fl * 0.3, fl * 0.16, 0.7, 0, 6.29);
-    ctx.fillStyle = rgba(sp.accent, 0.45);
-    ctx.fill();
-  }
-}
-
-function pattern(ctx, L, Hh, sp) {
+function sideFin(ctx, L, plan, sp, sil, big) {
+  const fx = L * 0.16, fy = plan.depth * L * 0.34;
   ctx.save();
-  bodyPath(ctx, L, Hh, sp.shape);
+  ctx.translate(fx, fy);
+  ctx.rotate(0.85);
+  const fl = L * (big ? 0.23 : 0.20), fw = fl * 0.42;
+  const g = ctx.createLinearGradient(0, 0, fl, 0);
+  g.addColorStop(0, sil || sp.fin);
+  g.addColorStop(1, sil || (sp.shape === 'koi' ? '#f2b49a' : sp.accent));
+  ctx.fillStyle = g;
+  if (big) ctx.globalAlpha *= 0.9;
+  ctx.beginPath();
+  ctx.moveTo(0, 0);
+  ctx.bezierCurveTo(fl * 0.5, -fw, fl, -fw * 0.35, fl, 0);
+  ctx.bezierCurveTo(fl, fw * 0.5, fl * 0.45, fw * 0.8, 0, 0);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = sil || 'rgba(60,30,20,0.25)';
+  ctx.lineWidth = Math.max(1, L * 0.005);
+  for (let i = 0; i < 4; i++) {
+    ctx.beginPath(); ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(fl * 0.55, -fw * 0.4 + i * fw * 0.28, fl * 0.94, -fw * 0.25 + i * fw * 0.22);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
+function dorsalFin(ctx, L, plan, sp, sil) {
+  const h = L * plan.depth;
+  ctx.fillStyle = sil || sp.fin;
+  ctx.beginPath();
+  ctx.moveTo(L * 0.24, -h * 0.82);
+  ctx.bezierCurveTo(L * 0.05, -h * 1.28, -L * 0.16, -h * 1.22, -L * 0.26, -h * 0.52);
+  ctx.bezierCurveTo(-L * 0.10, -h * 0.86, L * 0.08, -h * 0.92, L * 0.24, -h * 0.82);
+  ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = sil || 'rgba(60,30,20,0.22)';
+  ctx.lineWidth = Math.max(1, L * 0.005);
+  for (let i = 0; i < 5; i++) {
+    const t = i / 4;
+    ctx.beginPath();
+    ctx.moveTo(L * (0.20 - t * 0.42), -h * (0.86 - t * 0.26));
+    ctx.lineTo(L * (0.14 - t * 0.38), -h * (1.20 - t * 0.55));
+    ctx.stroke();
+  }
+}
+
+function blob(ctx, cx, cy, rx, ry, seed) {
+  ctx.beginPath();
+  const n = 9;
+  for (let i = 0; i <= n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    const wob = 0.78 + hashNoise(seed + i * 3.7) * 0.45;
+    const px = cx + Math.cos(a) * rx * wob;
+    const py = cy + Math.sin(a) * ry * wob;
+    if (i === 0) ctx.moveTo(px, py);
+    else {
+      const pa = ((i - 0.5) / n) * Math.PI * 2;
+      ctx.quadraticCurveTo(cx + Math.cos(pa) * rx * 1.06, cy + Math.sin(pa) * ry * 1.06, px, py);
+    }
+  }
+  ctx.closePath();
+}
+
+function paintKoiPatches(ctx, L, h, sp) {
+  ctx.fillStyle = '#fdf3df';
+  ctx.fillRect(-L * 0.55, -h * 1.1, L * 1.1, h * 2.2);
+  const patches = [
+    [0.28, -0.38, 0.105, 0.34, 11], [0.00, 0.02, 0.125, 0.40, 23],
+    [-0.25, -0.34, 0.095, 0.33, 37], [0.36, 0.40, 0.065, 0.24, 41],
+    [-0.38, 0.26, 0.060, 0.22, 53], [0.14, -0.66, 0.065, 0.20, 67],
+    [-0.08, 0.58, 0.070, 0.20, 71],
+  ];
+  for (const [fx, fy, frx, fry, seed] of patches) {
+    const g = ctx.createRadialGradient(L * fx, h * fy, 2, L * fx, h * fy, L * frx);
+    g.addColorStop(0, '#e84a30');
+    g.addColorStop(0.75, sp.accent);
+    g.addColorStop(1, '#b02a1c');
+    ctx.fillStyle = g;
+    blob(ctx, L * fx, h * fy, L * frx, h * fry, seed);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(140,30,18,0.35)';
+    ctx.lineWidth = Math.max(1, L * 0.004);
+    ctx.stroke();
+  }
+}
+
+function paintStripes(ctx, L, h, sp) {
+  ctx.fillStyle = sp.accent;
+  ctx.globalAlpha *= 0.55;
+  for (let i = 0; i < 5; i++) {
+    const x = L * (0.26 - i * 0.14);
+    ctx.beginPath();
+    ctx.moveTo(x, -h);
+    ctx.quadraticCurveTo(x - L * 0.045, 0, x, h * 0.8);
+    ctx.lineTo(x - L * 0.055, h * 0.8);
+    ctx.quadraticCurveTo(x - L * 0.10, 0, x - L * 0.055, -h);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.globalAlpha /= 0.55;
+}
+
+function paintTrout(ctx, L, h, sp) {
+  ctx.fillStyle = sp.accent;
+  ctx.globalAlpha *= 0.5;
+  ctx.fillRect(-L * 0.5, -h * 0.12, L, h * 0.34);
+  ctx.globalAlpha /= 0.5;
+  for (let i = 0; i < 46; i++) {
+    const x = -L * 0.42 + hashNoise(i * 1.31 + 4) * L * 0.82;
+    const y = -h * 0.85 + hashNoise(i * 2.17 + 9) * h * 1.35;
+    ctx.fillStyle = i % 3 ? 'rgba(70,80,60,0.65)' : 'rgba(200,90,110,0.6)';
+    ctx.beginPath();
+    ctx.arc(x, y, Math.max(1.2, L * 0.012), 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function paintPike(ctx, L, h) {
+  for (let i = 0; i < 34; i++) {
+    const x = -L * 0.42 + hashNoise(i * 1.73 + 2) * L * 0.8;
+    const y = -h * 0.8 + hashNoise(i * 2.91 + 6) * h * 1.3;
+    ctx.fillStyle = 'rgba(230,245,190,0.55)';
+    ctx.beginPath();
+    ctx.ellipse(x, y, L * 0.022, L * 0.010, 0.3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function paintBass(ctx, L, h, sp) {
+  ctx.strokeStyle = 'rgba(60,66,34,0.7)';
+  ctx.lineWidth = Math.max(2, L * 0.028);
+  ctx.beginPath();
+  ctx.moveTo(L * 0.34, -h * 0.05);
+  ctx.quadraticCurveTo(0, h * 0.16, -L * 0.36, -h * 0.02);
+  ctx.stroke();
+  ctx.fillStyle = sp.accent;
+  ctx.globalAlpha *= 0.35;
+  blob(ctx, L * 0.05, -h * 0.55, L * 0.26, h * 0.4, 7);
+  ctx.fill();
+  ctx.globalAlpha /= 0.35;
+}
+
+function paintCatfish(ctx, L, h) {
+  ctx.fillStyle = 'rgba(50,38,24,0.35)';
+  blob(ctx, -L * 0.05, -h * 0.5, L * 0.34, h * 0.5, 19);
+  ctx.fill();
+  for (let i = 0; i < 22; i++) {
+    const x = -L * 0.4 + hashNoise(i * 2.3 + 1) * L * 0.78;
+    const y = -h * 0.7 + hashNoise(i * 3.1 + 8) * h * 1.2;
+    ctx.fillStyle = 'rgba(240,225,190,0.35)';
+    ctx.beginPath(); ctx.arc(x, y, Math.max(1, L * 0.010), 0, Math.PI * 2); ctx.fill();
+  }
+}
+
+function paintBody(ctx, L, plan, sp, sil) {
+  const h = L * plan.depth;
+  const g = ctx.createLinearGradient(0, -h, 0, h);
+  if (sil) { g.addColorStop(0, sil); g.addColorStop(1, sil); }
+  else if (sp.id === 'koi') {
+    g.addColorStop(0, '#f6e3c8');
+    g.addColorStop(0.4, '#fdf6e9');
+    g.addColorStop(1, '#ffffff');
+  } else {
+    g.addColorStop(0, sp.accent);
+    g.addColorStop(0.32, sp.body);
+    g.addColorStop(0.72, sp.belly);
+    g.addColorStop(1, sp.belly);
+  }
+  ctx.fillStyle = g;
+  bodyPath(ctx, L, plan);
+  ctx.fill();
+
+  ctx.save();
+  bodyPath(ctx, L, plan);
   ctx.clip();
-  if (sp.shape === 'koi') {
-    const patches = [
-      [0.32, -0.22, 0.105, 0.24, -0.4], [0.02, -0.34, 0.12, 0.26, 0.2],
-      [-0.2, -0.02, 0.1, 0.24, -0.2], [0.4, 0.2, 0.065, 0.15, 0.5],
-      [-0.32, -0.2, 0.07, 0.16, 0.3], [0.16, 0.3, 0.075, 0.16, -0.5],
-    ];
-    for (const [px, py, rx, ry, rot] of patches) {
-      ctx.beginPath();
-      ctx.ellipse(L * px, Hh * py, L * rx, Hh * ry, rot, 0, 6.29);
-      const g = ctx.createRadialGradient(L * px, Hh * py, 2, L * px, Hh * py, L * rx);
-      g.addColorStop(0, rgba(sp.accent, 0.96));
-      g.addColorStop(0.75, rgba(sp.accent, 0.9));
-      g.addColorStop(1, rgba(sp.accent, 0.55));
-      ctx.fillStyle = g;
-      ctx.fill();
-      for (let i = 0; i < 4; i++) {
-        const a = hashNoise(px * 91 + i * 17) * 6.28;
+  if (!sil) {
+    if (sp.id === 'koi') paintKoiPatches(ctx, L, h, sp);
+    else if (sp.id === 'perch' || sp.id === 'carp') paintStripes(ctx, L, h, sp);
+    else if (sp.id === 'trout') paintTrout(ctx, L, h, sp);
+    else if (sp.id === 'pike') paintPike(ctx, L, h);
+    else if (sp.id === 'bass') paintBass(ctx, L, h, sp);
+    else if (sp.id === 'catfish') paintCatfish(ctx, L, h);
+    ctx.strokeStyle = 'rgba(255,255,255,0.20)';
+    ctx.lineWidth = Math.max(1, L * 0.004);
+    const step = Math.max(7, L * 0.055);
+    for (let row = 0; row < 6; row++) {
+      const yy = -h * 0.75 + row * h * 0.30;
+      for (let xx = -L * 0.34 + (row % 2) * step * 0.5; xx < L * 0.34; xx += step) {
         ctx.beginPath();
-        ctx.ellipse(L * px + Math.cos(a) * L * rx * 0.85, Hh * py + Math.sin(a) * Hh * ry * 0.8,
-          L * rx * 0.38, Hh * ry * 0.4, a, 0, 6.29);
-        ctx.fillStyle = rgba(sp.accent, 0.8);
-        ctx.fill();
-      }
-    }
-  } else if (sp.id === 'perch') {
-    ctx.fillStyle = rgba(sp.accent, 0.5);
-    for (let i = 0; i < 5; i++) {
-      const bx = L * (0.24 - i * 0.13);
-      ctx.beginPath();
-      ctx.moveTo(bx, -Hh * 0.55);
-      ctx.quadraticCurveTo(bx - L * 0.05, 0, bx - L * 0.02, Hh * 0.5);
-      ctx.lineTo(bx + L * 0.045, Hh * 0.5);
-      ctx.quadraticCurveTo(bx + L * 0.02, 0, bx + L * 0.06, -Hh * 0.55);
-      ctx.closePath();
-      ctx.fill();
-    }
-  } else if (sp.id === 'trout') {
-    ctx.beginPath();
-    ctx.ellipse(L * 0.02, Hh * 0.02, L * 0.42, Hh * 0.16, 0, 0, 6.29);
-    ctx.fillStyle = rgba(sp.accent, 0.55);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(46,58,48,0.65)';
-    for (let i = 0; i < 42; i++) {
-      const sx = L * (hashNoise(i * 3.7 + 5) * 0.82 - 0.36);
-      const sy = Hh * (hashNoise(i * 9.1 + 2) * 0.8 - 0.42);
-      ctx.beginPath();
-      ctx.arc(sx, sy, Math.max(1.2, L * 0.011), 0, 6.29);
-      ctx.fill();
-    }
-  } else if (sp.id === 'pike') {
-    ctx.fillStyle = rgba(sp.accent, 0.5);
-    for (let i = 0; i < 30; i++) {
-      const sx = L * (hashNoise(i * 5.3 + 8) * 0.8 - 0.34);
-      const sy = Hh * (hashNoise(i * 7.9 + 1) * 0.66 - 0.36);
-      ctx.beginPath();
-      ctx.ellipse(sx, sy, L * 0.028, Hh * 0.07, 0.4, 0, 6.29);
-      ctx.fill();
-    }
-  } else if (sp.id === 'bass') {
-    ctx.beginPath();
-    ctx.moveTo(L * 0.42, -Hh * 0.02);
-    ctx.bezierCurveTo(L * 0.1, -Hh * 0.12, L * -0.15, -Hh * 0.06, L * -0.36, Hh * 0.02);
-    ctx.lineTo(L * -0.36, Hh * 0.16);
-    ctx.bezierCurveTo(L * -0.1, Hh * 0.08, L * 0.15, Hh * 0.1, L * 0.42, Hh * 0.12);
-    ctx.closePath();
-    ctx.fillStyle = 'rgba(52,60,34,0.55)';
-    ctx.fill();
-  } else if (sp.id === 'catfish') {
-    ctx.fillStyle = rgba(sp.accent, 0.35);
-    for (let i = 0; i < 22; i++) {
-      const sx = L * (hashNoise(i * 4.1 + 3) * 0.78 - 0.34);
-      const sy = Hh * (hashNoise(i * 6.7 + 9) * 0.7 - 0.38);
-      ctx.beginPath();
-      ctx.ellipse(sx, sy, L * 0.04, Hh * 0.1, hashNoise(i) * 2, 0, 6.29);
-      ctx.fill();
-    }
-  } else if (sp.id === 'carp') {
-    ctx.strokeStyle = rgba(sp.accent, 0.4);
-    ctx.lineWidth = Math.max(1, L * 0.007);
-    for (let r = 0; r < 5; r++) {
-      for (let c = 0; c < 9; c++) {
-        ctx.beginPath();
-        ctx.arc(L * (0.34 - c * 0.085) + (r % 2) * L * 0.04, Hh * (-0.36 + r * 0.18), L * 0.045, 0.15 * Math.PI, 0.85 * Math.PI);
+        ctx.arc(xx, yy, step * 0.52, Math.PI * 0.15, Math.PI * 0.85);
         ctx.stroke();
       }
     }
-  }
-  ctx.strokeStyle = 'rgba(255,255,255,0.13)';
-  ctx.lineWidth = Math.max(1, L * 0.005);
-  for (let r = 0; r < 6; r++) {
-    for (let c = 0; c < 11; c++) {
-      const sx = L * (0.36 - c * 0.07) + (r % 2) * L * 0.035;
-      const sy = Hh * (-0.4 + r * 0.16);
-      ctx.beginPath();
-      ctx.arc(sx, sy, L * 0.037, 0.1 * Math.PI, 0.9 * Math.PI);
-      ctx.stroke();
-    }
+    const sheen = ctx.createLinearGradient(0, -h, 0, -h * 0.1);
+    sheen.addColorStop(0, 'rgba(255,255,255,0.55)');
+    sheen.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = sheen;
+    ctx.fillRect(-L * 0.5, -h, L, h * 0.9);
   }
   ctx.restore();
+
+  ctx.strokeStyle = sil || 'rgba(43,26,18,0.55)';
+  ctx.lineWidth = Math.max(1.2, L * 0.008);
+  bodyPath(ctx, L, plan);
+  ctx.stroke();
+  ctx.strokeStyle = sil || 'rgba(43,26,18,0.35)';
+  ctx.lineWidth = Math.max(1, L * 0.006);
+  ctx.beginPath();
+  ctx.arc(L * (0.5 - plan.head * 0.85), 0, h * 0.78, -Math.PI * 0.42, Math.PI * 0.42);
+  ctx.stroke();
+}
+
+function paintHead(ctx, L, plan, sp, sil) {
+  const h = L * plan.depth;
+  const eyeX = L * (0.5 - plan.head * 0.52), eyeY = -h * 0.30;
+  const eyeR = Math.max(2.2, L * (sp.shape === 'koi' ? 0.021 : 0.034));
+  if (!sil) {
+    ctx.fillStyle = '#fff8ec';
+    ctx.beginPath(); ctx.arc(eyeX, eyeY, eyeR * 1.25, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#2a1a12';
+    ctx.beginPath(); ctx.arc(eyeX + eyeR * 0.18, eyeY, eyeR, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
+    ctx.beginPath(); ctx.arc(eyeX + eyeR * 0.45, eyeY - eyeR * 0.4, eyeR * 0.34, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(43,26,18,0.5)';
+    ctx.lineWidth = Math.max(1, L * 0.005);
+    ctx.beginPath(); ctx.arc(eyeX, eyeY, eyeR * 1.25, Math.PI * 1.05, Math.PI * 1.95); ctx.stroke();
+  }
+  const mx = L * 0.5;
+  if (sp.shape === 'koi' && !sil) {
+    ctx.fillStyle = '#5d1a10';
+    ctx.beginPath(); ctx.ellipse(mx - L * 0.032, 0, L * 0.034, L * 0.048, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#c94a34';
+    ctx.lineWidth = Math.max(2.4, L * 0.017);
+    ctx.beginPath(); ctx.ellipse(mx - L * 0.032, 0, L * 0.040, L * 0.055, 0, 0, Math.PI * 2); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,220,200,0.8)';
+    ctx.lineWidth = Math.max(1, L * 0.006);
+    ctx.beginPath(); ctx.ellipse(mx - L * 0.032, -L * 0.026, L * 0.026, L * 0.02, 0, Math.PI * 1.1, Math.PI * 1.9); ctx.stroke();
+    // Short, thick barbels drooping from the mouth corners.
+    ctx.lineCap = 'round';
+    for (const s of [-1, 1]) {
+      ctx.strokeStyle = '#d9b98c';
+      ctx.lineWidth = Math.max(3, L * 0.020);
+      ctx.beginPath();
+      ctx.moveTo(mx - L * 0.034, s * L * 0.042);
+      ctx.quadraticCurveTo(mx - L * 0.052, s * L * 0.072, mx - L * 0.078, s * L * 0.082);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(140,100,60,0.6)';
+      ctx.lineWidth = Math.max(1.2, L * 0.006);
+      ctx.beginPath();
+      ctx.moveTo(mx - L * 0.034, s * L * 0.042);
+      ctx.quadraticCurveTo(mx - L * 0.052, s * L * 0.072, mx - L * 0.078, s * L * 0.082);
+      ctx.stroke();
+    }
+  } else if (!sil) {
+    ctx.strokeStyle = 'rgba(43,26,18,0.75)';
+    ctx.lineWidth = Math.max(1.6, L * 0.011);
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(mx, h * 0.02);
+    ctx.quadraticCurveTo(mx - L * 0.05, h * 0.10, mx - L * 0.11, h * 0.06);
+    ctx.stroke();
+    if (sp.shape === 'catfish') {
+      ctx.strokeStyle = sp.accent;
+      for (const s of [-1, 1]) {
+        ctx.lineWidth = Math.max(2, L * 0.013);
+        ctx.beginPath();
+        ctx.moveTo(mx - L * 0.02, s * h * 0.16);
+        ctx.quadraticCurveTo(mx + L * 0.05, s * h * 0.42, mx - L * 0.03, s * h * 0.72);
+        ctx.stroke();
+      }
+    }
+    if (sp.shape === 'pike') {
+      ctx.strokeStyle = 'rgba(250,250,240,0.9)';
+      ctx.lineWidth = Math.max(1.4, L * 0.008);
+      for (let i = 0; i < 4; i++) {
+        const tx = mx - L * (0.015 + i * 0.026);
+        ctx.beginPath(); ctx.moveTo(tx, h * 0.05); ctx.lineTo(tx - L * 0.006, h * 0.16); ctx.stroke();
+      }
+    }
+  }
 }
 
 function drawBoot(ctx, L, sp, sil) {
-  ctx.beginPath();
-  ctx.moveTo(-L * 0.18, -L * 0.34);
-  ctx.lineTo(L * 0.1, -L * 0.34);
-  ctx.lineTo(L * 0.08, L * 0.1);
-  ctx.bezierCurveTo(L * 0.3, L * 0.14, L * 0.44, L * 0.2, L * 0.44, L * 0.3);
-  ctx.lineTo(L * 0.44, L * 0.38);
-  ctx.lineTo(-L * 0.22, L * 0.38);
-  ctx.lineTo(-L * 0.2, L * 0.28);
-  ctx.closePath();
+  ctx.save();
+  ctx.rotate(0.5);
   ctx.fillStyle = sil || sp.body;
-  ctx.fill();
+  ctx.beginPath();
+  ctx.moveTo(-L * 0.16, -L * 0.42);
+  ctx.lineTo(L * 0.10, -L * 0.42);
+  ctx.lineTo(L * 0.12, L * 0.10);
+  ctx.quadraticCurveTo(L * 0.42, L * 0.16, L * 0.44, L * 0.30);
+  ctx.lineTo(-L * 0.16, L * 0.30);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = sil || sp.fin;
+  ctx.fillRect(-L * 0.18, L * 0.28, L * 0.64, L * 0.09);
+  ctx.fillRect(-L * 0.18, -L * 0.46, L * 0.30, L * 0.09);
   if (!sil) {
-    ctx.fillStyle = sp.accent;
-    ctx.fillRect(-L * 0.22, L * 0.3, L * 0.66, L * 0.08);
-    ctx.fillStyle = 'rgba(255,255,255,0.16)';
-    ctx.fillRect(-L * 0.14, -L * 0.32, L * 0.07, L * 0.6);
+    ctx.strokeStyle = 'rgba(240,220,180,0.8)';
+    ctx.lineWidth = Math.max(1.4, L * 0.02);
+    for (let i = 0; i < 3; i++) {
+      ctx.beginPath();
+      ctx.moveTo(-L * 0.08, -L * (0.30 - i * 0.14));
+      ctx.lineTo(L * 0.04, -L * (0.22 - i * 0.14));
+      ctx.stroke();
+    }
   }
+  ctx.restore();
 }
 
 function drawCan(ctx, L, sp, sil) {
+  ctx.save();
+  ctx.rotate(-0.35);
   const w = L * 0.52, h = L * 0.72;
+  const g = ctx.createLinearGradient(-w / 2, 0, w / 2, 0);
+  g.addColorStop(0, sil || sp.fin); g.addColorStop(0.45, sil || sp.belly); g.addColorStop(1, sil || sp.fin);
+  ctx.fillStyle = g;
   ctx.beginPath();
   ctx.roundRect(-w / 2, -h / 2, w, h, L * 0.06);
-  ctx.fillStyle = sil || sp.body;
   ctx.fill();
-  if (!sil) {
-    ctx.fillStyle = sp.accent;
-    ctx.fillRect(-w / 2, -h * 0.12, w, h * 0.3);
-    ctx.fillStyle = 'rgba(255,255,255,0.35)';
-    ctx.fillRect(-w * 0.32, -h / 2, w * 0.16, h);
-    ctx.strokeStyle = sp.fin;
-    ctx.lineWidth = Math.max(1, L * 0.02);
-    ctx.beginPath();
-    ctx.ellipse(0, -h / 2, w / 2, L * 0.07, 0, 0, 6.29);
-    ctx.stroke();
-  }
+  ctx.fillStyle = sil || sp.accent;
+  ctx.fillRect(-w / 2, -h * 0.16, w, h * 0.34);
+  ctx.fillStyle = sil || sp.belly;
+  ctx.beginPath(); ctx.ellipse(0, -h / 2, w / 2, L * 0.055, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = sil || 'rgba(60,70,80,0.6)';
+  ctx.lineWidth = Math.max(1, L * 0.012);
+  ctx.beginPath(); ctx.ellipse(0, -h / 2, w * 0.3, L * 0.032, 0, 0, Math.PI * 2); ctx.stroke();
+  ctx.restore();
 }
 
-export function drawFish(ctx, sp, x, y, len, angle, opts) {
-  const o = opts || {};
-  const sil = o.silhouette || null;
+export function drawFish(ctx, sp, x, y, len, angle, opts = {}) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angle || 0);
-  if (o.flip) ctx.scale(-1, 1);
-  if (o.alpha != null) ctx.globalAlpha = o.alpha;
-  const L = len;
-  if (sp.shape === 'boot') { drawBoot(ctx, L, sp, sil); ctx.restore(); return; }
-  if (sp.shape === 'can') { drawCan(ctx, L, sp, sil); ctx.restore(); return; }
-  const Hh = L * (HEIGHT[sp.shape] || 0.32);
-  tailFin(ctx, L, Hh, sp, sil, o.hero);
-  dorsalFin(ctx, L, Hh, sp, sil);
-  sideFin(ctx, L, Hh, sp, sil, true, o.hero);
-  bodyPath(ctx, L, Hh, sp.shape);
-  if (sil) {
-    ctx.fillStyle = sil;
-    ctx.fill();
-    ctx.restore();
-    return;
+  if (opts.flip) ctx.scale(-1, 1);
+  if (opts.alpha != null) ctx.globalAlpha *= opts.alpha;
+  const sil = opts.silhouette || null;
+  if (sp.shape === 'boot') drawBoot(ctx, len, sp, sil);
+  else if (sp.shape === 'can') drawCan(ctx, len, sp, sil);
+  else {
+    const plan = PLANS[sp.shape] || PLANS.round;
+    tailFin(ctx, len, plan, sp, sil);
+    dorsalFin(ctx, len, plan, sp, sil);
+    paintBody(ctx, len, plan, sp, sil);
+    sideFin(ctx, len, plan, sp, sil, sp.shape === 'koi');
+    paintHead(ctx, len, plan, sp, sil);
   }
-  const g = ctx.createLinearGradient(0, -Hh * 0.62, 0, Hh * 0.58);
-  g.addColorStop(0, mix(sp.body, '#1c2438', 0.34));
-  g.addColorStop(0.32, sp.body);
-  g.addColorStop(0.62, mix(sp.body, sp.belly, 0.55));
-  g.addColorStop(1, sp.belly);
-  ctx.fillStyle = g;
-  ctx.fill();
-  if (o.detail !== false) pattern(ctx, L, Hh, sp);
-  ctx.save();
-  bodyPath(ctx, L, Hh, sp.shape);
-  ctx.clip();
-  const hl = ctx.createLinearGradient(0, -Hh * 0.62, 0, Hh * 0.1);
-  hl.addColorStop(0, 'rgba(255,236,200,0.5)');
-  hl.addColorStop(1, 'rgba(255,236,200,0)');
-  ctx.fillStyle = hl;
-  ctx.fillRect(-L * 0.55, -Hh * 0.65, L * 1.1, Hh * 0.8);
-  const sh = ctx.createLinearGradient(0, Hh * 0.1, 0, Hh * 0.6);
-  sh.addColorStop(0, 'rgba(20,26,48,0)');
-  sh.addColorStop(1, 'rgba(20,26,48,0.28)');
-  ctx.fillStyle = sh;
-  ctx.fillRect(-L * 0.55, 0, L * 1.1, Hh * 0.62);
-  ctx.restore();
-  sideFin(ctx, L, Hh, sp, sil, false, o.hero);
-  ctx.beginPath();
-  ctx.moveTo(L * 0.3, -Hh * 0.42);
-  ctx.bezierCurveTo(L * 0.2, -Hh * 0.1, L * 0.2, Hh * 0.18, L * 0.3, Hh * 0.44);
-  ctx.strokeStyle = 'rgba(30,34,52,0.4)';
-  ctx.lineWidth = Math.max(1.2, L * 0.009);
-  ctx.stroke();
-  if (sp.shape === 'catfish') {
-    ctx.strokeStyle = 'rgba(40,30,20,0.85)';
-    ctx.lineWidth = Math.max(1.2, L * 0.008);
-    for (const s of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(L * 0.46, Hh * 0.08 * s);
-      ctx.bezierCurveTo(L * 0.62, Hh * 0.3 * s, L * 0.7, Hh * 0.55 * s, L * 0.62, Hh * 0.85 * s);
-      ctx.stroke();
-    }
-  }
-  const ex = L * 0.37, ey = -Hh * 0.16, er = Math.max(1.8, L * 0.02);
-  ctx.beginPath();
-  ctx.arc(ex, ey, er * 1.35, 0, 6.29);
-  ctx.fillStyle = 'rgba(255,250,235,0.9)';
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(ex, ey, er, 0, 6.29);
-  ctx.fillStyle = '#171a26';
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(ex + er * 0.35, ey - er * 0.35, er * 0.34, 0, 6.29);
-  ctx.fillStyle = '#fff8e8';
-  ctx.fill();
-  if (o.openMouth) {
-    // Gaping hero mouth at the very nose: dark oval, pale lips, koi barbels.
-    // The line endpoint (mouthPos) sits on this oval, so hook meets mouth.
-    ctx.save();
-    ctx.translate(L * 0.495, L * 0.01);
-    ctx.rotate(0.18);
-    ctx.beginPath();
-    ctx.ellipse(0, 0, L * 0.045, Hh * 0.17, 0, 0, 6.29);
-    ctx.fillStyle = '#4a1620';
-    ctx.fill();
-    ctx.strokeStyle = '#fdf3e2';
-    ctx.lineWidth = Math.max(2.4, L * 0.014);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.ellipse(-L * 0.012, Hh * 0.03, L * 0.024, Hh * 0.09, 0, 0, 6.29);
-    ctx.fillStyle = '#8f2f3a';
-    ctx.fill();
-    ctx.restore();
-    ctx.strokeStyle = 'rgba(253,243,226,0.95)';
-    ctx.lineWidth = Math.max(2, L * 0.009);
-    ctx.lineCap = 'round';
-    for (const s of [-1, 1]) {
-      ctx.beginPath();
-      ctx.moveTo(L * 0.485, Hh * 0.1 * s);
-      ctx.bezierCurveTo(L * 0.55, Hh * 0.22 * s, L * 0.52, Hh * 0.42 * s,
-        L * 0.44, Hh * 0.5 * s);
-      ctx.stroke();
-    }
-  } else {
-    ctx.beginPath();
-    ctx.moveTo(L * 0.5, L * 0.005);
-    ctx.quadraticCurveTo(L * 0.44, Hh * 0.12, L * 0.4, Hh * 0.16);
-    ctx.strokeStyle = 'rgba(40,30,34,0.75)';
-    ctx.lineWidth = Math.max(1.4, L * 0.01);
-    ctx.lineCap = 'round';
-    ctx.stroke();
-  }
-  ctx.beginPath();
-  ctx.moveTo(L * 0.47, -Hh * 0.1);
-  ctx.bezierCurveTo(L * 0.32, -Hh * 0.6, L * 0.02, -Hh * 0.57, L * -0.2, -Hh * 0.33);
-  ctx.bezierCurveTo(L * -0.29, -Hh * 0.2, L * -0.35, -Hh * 0.13, L * -0.36, -Hh * 0.09);
-  ctx.strokeStyle = o.rim || 'rgba(255,196,120,0.85)';
-  ctx.lineWidth = Math.max(1.4, L * 0.013);
-  ctx.stroke();
   ctx.restore();
 }
