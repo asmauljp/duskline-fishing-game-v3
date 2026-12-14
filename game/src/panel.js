@@ -1,615 +1,620 @@
-// Wooden side board (log + tackle shop), HUD strip and overlays.
-import { W, H, SCENE_W, PANEL_X, PANEL_W, SPOTS, clockText, phaseName } from './config.js';
-import { drawFish } from './fishart.js';
-import { speciesById } from './species.js';
-import { SHOP_ROWS, shopItem } from './world.js';
+// DUSKLINE panel + HUD — wooden log board, tackle shop, spot guide.
+// The panel is always filled: log rows first, then a spot-guide card that
+// stretches to take whatever room the log leaves, so no shot shows bare wood.
+//
+// Revision notes (v4 painterly pass):
+//  - The guide card adapts to the room the log leaves it: four species with
+//    notes when the log is short (the bite shot), three compact rows when
+//    the log is long (cover, dayend) — rows never overlap the tip line.
+//  - HUD numbers get their own space; the coin purse lives in the panel
+//    stats card, not squeezed against the day's-worth figure.
+//  - Click geometry is contractual: tabs at y 88..122, spot pills at
+//    x 252..636 / y 11..43, shop rows from shopRowRects().
+import {
+  W, H, SCENE_W, PANEL_X, PANEL_W, SPOTS, RODS, LINES, BAITS,
+  DAY_START, DAY_END, phaseName, clockText,
+} from './config.js';
 import { hashNoise } from './random.js';
+import { drawFish } from './fishart.js';
+import { SPECIES, speciesById } from './species.js';
+import { SHOP_ROWS, shopItem } from './world.js';
+import { palette } from './render.js';
 
 const SERIF = 'Georgia, "Times New Roman", serif';
+const SANS = '"Trebuchet MS", Verdana, sans-serif';
+const INK = '#38281a';
+const PARCH = '#f6e7c8';
+const PARCH_D = '#e8d2a4';
 
-function roundRect(ctx, x, y, w, h, r) {
+function rr(ctx, x, y, w, h, r) {
   ctx.beginPath();
-  ctx.moveTo(x + r, y);
-  ctx.arcTo(x + w, y, x + w, y + h, r);
-  ctx.arcTo(x + w, y + h, x, y + h, r);
-  ctx.arcTo(x, y + h, x, y, r);
-  ctx.arcTo(x, y, x + w, y, r);
-  ctx.closePath();
+  ctx.roundRect(x, y, w, h, r);
+}
+function card(ctx, x, y, w, h, fill) {
+  ctx.fillStyle = 'rgba(30,18,10,0.4)';
+  rr(ctx, x + 2, y + 4, w, h, 10);
+  ctx.fill();
+  const g = ctx.createLinearGradient(x, y, x, y + h);
+  g.addColorStop(0, fill || PARCH);
+  g.addColorStop(1, PARCH_D);
+  ctx.fillStyle = g;
+  rr(ctx, x, y, w, h, 10);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(122,84,44,0.65)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  ctx.strokeStyle = 'rgba(255,252,240,0.5)';
+  ctx.lineWidth = 1;
+  rr(ctx, x + 3, y + 3, w - 6, h - 6, 8);
+  ctx.stroke();
+}
+function text(ctx, str, x, y, font, color, align) {
+  ctx.font = font;
+  ctx.fillStyle = color || INK;
+  ctx.textAlign = align || 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(str, x, y);
 }
 
-function woodBoard(ctx, x, y, w, h) {
-  const g = ctx.createLinearGradient(x, y, x + w, y);
-  g.addColorStop(0, '#6d4a2c');
-  g.addColorStop(0.5, '#7d5734');
-  g.addColorStop(1, '#5d3e24');
+function drawWood(ctx, state) {
+  const pal = palette(state.minutes);
+  const g = ctx.createLinearGradient(PANEL_X, 0, W, 0);
+  g.addColorStop(0, '#5d4028');
+  g.addColorStop(0.12, '#7a5636');
+  g.addColorStop(0.55, '#8a6544');
+  g.addColorStop(1, '#66452c');
   ctx.fillStyle = g;
-  ctx.fillRect(x, y, w, h);
+  ctx.fillRect(PANEL_X, 0, PANEL_W, H);
   // vertical planks
-  const plankW = w / 4;
   for (let i = 0; i < 4; i++) {
-    const px = x + i * plankW;
-    ctx.fillStyle = 'rgba(255,220,170,' + (0.03 + hashNoise(i * 7) * 0.05) + ')';
-    ctx.fillRect(px, y, plankW, h);
-    ctx.fillStyle = 'rgba(30,18,10,0.65)';
-    ctx.fillRect(px, y, 2.4, h);
-    ctx.fillStyle = 'rgba(255,225,180,0.16)';
-    ctx.fillRect(px + 2.4, y, 1.6, h);
-    // grain
-    ctx.strokeStyle = 'rgba(52,32,18,0.4)';
-    ctx.lineWidth = 1.1;
-    for (let gl = 0; gl < 7; gl++) {
-      const gx = px + 7 + gl * (plankW / 7.4);
+    const x = PANEL_X + i * 75;
+    ctx.fillStyle = i % 2 ? 'rgba(255,226,190,0.05)' : 'rgba(30,18,10,0.07)';
+    ctx.fillRect(x, 0, 75, H);
+    ctx.fillStyle = 'rgba(34,20,12,0.65)';
+    ctx.fillRect(x, 0, 2.4, H);
+    ctx.fillStyle = 'rgba(255,232,200,0.16)';
+    ctx.fillRect(x + 2.4, 0, 1.6, H);
+  }
+  // grain strokes + knots
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 90; i++) {
+    const gx = PANEL_X + 8 + hashNoise(i * 1.93 + 5) * (PANEL_W - 16);
+    const gy = hashNoise(i * 3.71 + 2) * H;
+    const len = 40 + hashNoise(i * 5.13) * 110;
+    ctx.strokeStyle = hashNoise(i * 7.7) > 0.5
+      ? 'rgba(255,228,196,0.07)' : 'rgba(36,22,12,0.12)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(gx, gy);
+    ctx.bezierCurveTo(gx + 4, gy + len * 0.35, gx - 4, gy + len * 0.7, gx + 2, gy + len);
+    ctx.stroke();
+  }
+  for (const [kx, ky] of [[1036, 96], [1218, 452], [1072, 664], [1236, 150]]) {
+    for (let r = 9; r > 1; r -= 2.4) {
+      ctx.strokeStyle = 'rgba(44,28,16,' + (0.16 + (9 - r) * 0.05) + ')';
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.moveTo(gx, y);
-      for (let yy = 0; yy <= h; yy += 46) {
-        ctx.lineTo(gx + Math.sin(yy * 0.02 + i * 3 + gl * 1.7) * 2.6, y + yy);
-      }
+      ctx.ellipse(kx, ky, r * 0.8, r * 1.25, 0.2, 0, 6.29);
       ctx.stroke();
     }
-    // knots
-    for (let k = 0; k < 2; k++) {
-      const kx = px + plankW * (0.3 + hashNoise(i * 13 + k * 7) * 0.45);
-      const ky = y + h * (0.16 + hashNoise(i * 17 + k * 11) * 0.7);
-      ctx.strokeStyle = 'rgba(46,28,15,0.7)';
-      for (let ring = 3; ring >= 1; ring--) {
-        ctx.lineWidth = 1.3;
-        ctx.beginPath();
-        ctx.ellipse(kx, ky, ring * 3.1, ring * 4.4, 0.2, 0, Math.PI * 2);
-        ctx.stroke();
-      }
-      ctx.fillStyle = '#3c2716';
-      ctx.beginPath(); ctx.ellipse(kx, ky, 2.4, 3.4, 0.2, 0, Math.PI * 2); ctx.fill();
+  }
+  // warm light spilling from the scene onto the board edge
+  const spill = ctx.createLinearGradient(PANEL_X, 0, PANEL_X + 46, 0);
+  spill.addColorStop(0, 'rgba(255,190,110,' + 0.34 * pal.glow + ')');
+  spill.addColorStop(1, 'rgba(255,190,110,0)');
+  ctx.fillStyle = spill;
+  ctx.fillRect(PANEL_X, 0, 46, H);
+  ctx.fillStyle = 'rgba(16,10,6,0.55)';
+  ctx.fillRect(PANEL_X, 0, 3, H);
+  // corner nails
+  for (const [nx, ny] of [[994, 14], [1266, 14], [994, 706], [1266, 706]]) {
+    const ng = ctx.createRadialGradient(nx - 1.5, ny - 1.5, 0.5, nx, ny, 5);
+    ng.addColorStop(0, '#e8e2d2');
+    ng.addColorStop(1, '#5c5348');
+    ctx.fillStyle = ng;
+    ctx.beginPath();
+    ctx.arc(nx, ny, 4.6, 0, 6.29);
+    ctx.fill();
+  }
+}
+
+function drawHeader(ctx, state) {
+  card(ctx, PANEL_X + 16, 14, PANEL_W - 32, 64);
+  text(ctx, 'DUSKLINE', PANEL_X + 32, 38, '700 27px ' + SERIF, '#4a2e18');
+  text(ctx, "Today's Log", PANEL_X + 33, 63, 'italic 600 15px ' + SERIF, '#7a5636');
+  // little fish mark
+  drawFish(ctx, speciesById('koi'), PANEL_X + PANEL_W - 58, 46, 74, -0.12, { detail: true });
+}
+
+function drawTabs(ctx, state) {
+  const tabs = [
+    { label: "Today's Log", x: PANEL_X + 16, active: !state.shopOpen },
+    { label: 'Tackle Shop', x: PANEL_X + 154, active: state.shopOpen },
+  ];
+  for (const t of tabs) {
+    const w = t.x === PANEL_X + 16 ? 134 : 130;
+    if (t.active) {
+      card(ctx, t.x, 88, w, 34);
+      text(ctx, t.label, t.x + w / 2, 106, '700 16px ' + SANS, '#4a2e18', 'center');
+    } else {
+      ctx.fillStyle = 'rgba(40,26,16,0.55)';
+      rr(ctx, t.x, 90, w, 32, 9);
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,226,190,0.3)';
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      text(ctx, t.label, t.x + w / 2, 106, '600 16px ' + SANS, '#e8d2a4', 'center');
     }
   }
-  // frame + nails
-  ctx.strokeStyle = '#3e2817';
-  ctx.lineWidth = 7;
-  ctx.strokeRect(x + 3.5, y + 3.5, w - 7, h - 7);
-  ctx.strokeStyle = 'rgba(255,222,175,0.28)';
-  ctx.lineWidth = 1.6;
-  ctx.strokeRect(x + 9, y + 9, w - 18, h - 18);
-  ctx.fillStyle = '#2c2c30';
-  for (const [nx, ny] of [[16, 16], [w - 16, 16], [16, h - 16], [w - 16, h - 16], [w / 2, 16], [w / 2, h - 16]]) {
-    ctx.beginPath(); ctx.arc(x + nx, y + ny, 4.4, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = 'rgba(255,255,255,0.5)';
-    ctx.beginPath(); ctx.arc(x + nx - 1.3, y + ny - 1.3, 1.4, 0, Math.PI * 2); ctx.fill();
-    ctx.fillStyle = '#2c2c30';
-  }
 }
 
-function carvedText(ctx, text, x, y, font, fill) {
-  ctx.font = font;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillStyle = 'rgba(255,226,180,0.4)';
-  ctx.fillText(text, x, y + 2);
-  ctx.fillStyle = 'rgba(28,16,8,0.85)';
-  ctx.fillText(text, x, y - 1.4);
-  ctx.fillStyle = fill || '#f7e3bc';
-  ctx.fillText(text, x, y);
+function drawStats(ctx, state) {
+  card(ctx, PANEL_X + 16, 132, PANEL_W - 32, 66);
+  text(ctx, 'Caught ' + state.caught, PANEL_X + 32, 154, '700 23px ' + SERIF, '#4a2e18');
+  text(ctx, "Day's worth", PANEL_X + 32, 182, '600 15px ' + SANS, '#7a5636');
+  text(ctx, state.dayWorth + ' coins', PANEL_X + PANEL_W - 32, 182,
+    '700 19px ' + SANS, '#8f5a1e', 'right');
+  // coin purse
+  const cx = PANEL_X + PANEL_W - 112, cy = 152;
+  const cg = ctx.createRadialGradient(cx - 4, cy - 5, 2, cx, cy, 15);
+  cg.addColorStop(0, '#ffe9a8');
+  cg.addColorStop(1, '#d99a2e');
+  ctx.fillStyle = cg;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 14, 0, 6.29);
+  ctx.fill();
+  ctx.strokeStyle = '#8f5a1e';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  text(ctx, '¢', cx, cy + 1, '700 17px ' + SERIF, '#7a4a12', 'center');
+  text(ctx, String(state.coins), PANEL_X + PANEL_W - 32, 154,
+    '700 21px ' + SANS, '#4a2e18', 'right');
 }
 
-function coinIcon(ctx, x, y, r) {
-  const g = ctx.createRadialGradient(x - r * 0.35, y - r * 0.35, r * 0.15, x, y, r);
-  g.addColorStop(0, '#ffeeb0');
-  g.addColorStop(0.7, '#f2c33c');
-  g.addColorStop(1, '#c98f16');
-  ctx.fillStyle = g;
-  ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#9a6c0e';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath(); ctx.arc(x, y, r - 1, 0, Math.PI * 2); ctx.stroke();
-  ctx.beginPath(); ctx.arc(x, y, r * 0.62, 0, Math.PI * 2); ctx.stroke();
-  ctx.fillStyle = '#9a6c0e';
-  ctx.font = '900 ' + Math.round(r * 1.05) + 'px ' + SERIF;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('c', x, y + 0.5);
+function activeSpecies(state) {
+  const dusk = state.minutes >= 17.5 * 60;
+  const rareBonus = SPOTS[state.spot].rare + BAITS[state.gear.bait].rare;
+  return SPECIES.filter((s) => !s.junk).map((s) => {
+    let w = s.weight;
+    if (s.dusk) w *= dusk ? 4.2 : 0.25;
+    if (s.rare) w *= 1 + rareBonus * 14;
+    return { sp: s, w };
+  }).sort((a, b) => b.w - a.w).slice(0, 4);
 }
 
-export function drawPanel(ctx, state) {
-  woodBoard(ctx, PANEL_X, 0, PANEL_W, H);
-  const cx = PANEL_X + PANEL_W / 2;
-  carvedText(ctx, 'DUSKLINE', cx, 42, '900 37px ' + SERIF, '#ffe9bb');
-  ctx.fillStyle = 'rgba(247,227,188,0.75)';
-  ctx.font = 'italic 14.5px ' + SERIF;
-  ctx.textAlign = 'center';
-  ctx.fillText('— one day on the lake —', cx, 70);
+const TIPS = {
+  bite: 'Strike on the dive, not the nibble.',
+  nibble: 'Small dips are nibbles — hold your nerve.',
+  waiting: 'Watch the bobber. The dive means strike.',
+  hooked: 'Reel in the green, ease off in the red.',
+  caught: 'Golden hour brings the Moon Koi up.',
+  idle: 'Longer casts reach deeper, rarer water.',
+};
+function guideNote(sp, state) {
+  if (sp.id === 'koi') return state.minutes >= 17.5 * 60 ? 'rising now!' : 'a dusk prize';
+  if (sp.id === 'carp') return 'rare — lure helps';
+  if (sp.id === 'catfish') return 'deep and stubborn';
+  if (sp.id === 'pike') return 'fast, toothy';
+  if (sp.id === 'trout') return 'loves first light';
+  if (sp.id === 'bass') return 'fights hard';
+  return 'biting well';
+}
 
-  // tabs
-  const tabs = [{ label: "TODAY'S LOG", active: !state.shopOpen }, { label: 'TACKLE SHOP', active: state.shopOpen }];
-  tabs.forEach((tab, i) => {
-    const tx = PANEL_X + 18 + i * 136, ty = 88, tw = 128, th = 34;
-    roundRect(ctx, tx, ty, tw, th, 7);
-    const g = ctx.createLinearGradient(0, ty, 0, ty + th);
-    if (tab.active) { g.addColorStop(0, '#a8743f'); g.addColorStop(1, '#8a5c30'); }
-    else { g.addColorStop(0, 'rgba(70,46,26,0.85)'); g.addColorStop(1, 'rgba(56,36,20,0.85)'); }
-    ctx.fillStyle = g;
-    ctx.fill();
-    ctx.strokeStyle = tab.active ? '#e8c98a' : 'rgba(40,24,12,0.8)';
-    ctx.lineWidth = tab.active ? 2.2 : 1.4;
-    ctx.stroke();
-    ctx.fillStyle = tab.active ? '#fff3d6' : 'rgba(240,220,190,0.62)';
-    ctx.font = '900 14.5px ' + SERIF;
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(tab.label, tx + tw / 2, ty + th / 2 + 0.5);
+function drawGuide(ctx, state, y, h) {
+  card(ctx, PANEL_X + 16, y, PANEL_W - 32, h, '#f2e2bc');
+  const x = PANEL_X + 32;
+  const spot = SPOTS[state.spot];
+  text(ctx, 'Spot guide', x, y + 22, '700 18px ' + SERIF, '#4a2e18');
+  text(ctx, spot.name, PANEL_X + PANEL_W - 32, y + 22, '600 15px ' + SANS, '#7a5636', 'right');
+  text(ctx, phaseName(state.minutes) + ' · ' + clockText(state.minutes), x, y + 44,
+    '600 14px ' + SANS, '#8a6a44');
+
+  // day-progress meter, dawn to nightfall
+  const mx = x, mw = PANEL_W - 64, my = y + 58;
+  const mg = ctx.createLinearGradient(mx, 0, mx + mw, 0);
+  mg.addColorStop(0, '#f2a56b');
+  mg.addColorStop(0.35, '#79bce4');
+  mg.addColorStop(0.78, '#ef7d54');
+  mg.addColorStop(1, '#232a52');
+  ctx.fillStyle = mg;
+  rr(ctx, mx, my, mw, 10, 5);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(90,60,32,0.55)';
+  ctx.lineWidth = 1.4;
+  ctx.stroke();
+  const frac = Math.max(0, Math.min(1, (state.minutes - DAY_START) / (DAY_END - DAY_START)));
+  const px = mx + frac * mw;
+  ctx.fillStyle = '#fff6da';
+  ctx.beginPath();
+  ctx.arc(px, my + 5, 8, 0, 6.29);
+  ctx.fill();
+  ctx.strokeStyle = '#8f5a1e';
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  text(ctx, '06:00', mx, my + 22, '600 12px ' + SANS, '#8a6a44');
+  text(ctx, '20:00', mx + mw, my + 22, '600 12px ' + SANS, '#8a6a44', 'right');
+
+  // species active here, now — compact rows when the log leaves little room
+  const compact = h < 270;
+  const rows = activeSpecies(state).slice(0, compact ? 3 : 4);
+  const listY = y + (compact ? 98 : 104);
+  const avail = h - (compact ? 98 : 104) - 52;
+  const rowH = avail / rows.length;
+  rows.forEach(({ sp }, i) => {
+    const ry = listY + i * rowH + rowH / 2;
+    if (i % 2 === 0) {
+      ctx.fillStyle = 'rgba(150,110,60,0.1)';
+      rr(ctx, x - 6, ry - rowH / 2 + 2, mw + 12, rowH - 4, 7);
+      ctx.fill();
+    }
+    drawFish(ctx, sp, x + 30, ry, compact ? 46 : 52, -0.05, {});
+    if (compact) {
+      text(ctx, sp.name, x + 62, ry, '700 16px ' + SANS, '#4a2e18');
+      text(ctx, guideNote(sp, state), x + mw, ry, 'italic 600 13px ' + SERIF, '#8a6a44', 'right');
+    } else {
+      text(ctx, sp.name, x + 64, ry - 8, '700 16px ' + SANS, '#4a2e18');
+      text(ctx, guideNote(sp, state), x + 64, ry + 11, 'italic 600 13px ' + SERIF, '#8a6a44');
+    }
   });
 
-  if (state.shopOpen) drawShop(ctx, state);
-  else drawLog(ctx, state);
-
-  // day's worth plaque
-  const py = 612;
-  roundRect(ctx, PANEL_X + 20, py, PANEL_W - 40, 84, 10);
-  const pg = ctx.createLinearGradient(0, py, 0, py + 84);
-  pg.addColorStop(0, '#8a5c30');
-  pg.addColorStop(0.5, '#75502a');
-  pg.addColorStop(1, '#5f3f20');
-  ctx.fillStyle = pg;
-  ctx.fill();
-  ctx.strokeStyle = '#e8c98a';
-  ctx.lineWidth = 2.4;
+  // reading-the-bite tip pinned to the card foot
+  const tip = TIPS[state.phase] || TIPS.idle;
+  ctx.strokeStyle = 'rgba(150,110,60,0.45)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(x, y + h - 46);
+  ctx.lineTo(x + mw, y + h - 46);
   ctx.stroke();
-  ctx.strokeStyle = 'rgba(40,24,12,0.6)';
-  ctx.lineWidth = 1.2;
-  roundRect(ctx, PANEL_X + 27, py + 7, PANEL_W - 54, 70, 7);
-  ctx.stroke();
-  carvedText(ctx, "DAY'S WORTH", cx, py + 24, '900 16px ' + SERIF, '#f7e3bc');
-  coinIcon(ctx, cx - 58, py + 56, 15);
-  carvedText(ctx, String(state.dayWorth), cx + 12, py + 57, '900 40px ' + SERIF, '#ffd94d');
+  text(ctx, '✦ ' + tip, x, y + h - 26, 'italic 600 14.5px ' + SERIF, '#6b4a2e');
 }
 
 function drawLog(ctx, state) {
-  const x = PANEL_X + 18, w = PANEL_W - 36;
-  if (state.log.length === 0) {
-    ctx.fillStyle = 'rgba(247,227,188,0.8)';
-    ctx.font = 'italic 16px ' + SERIF;
-    ctx.textAlign = 'center';
-    ctx.fillText('No catches yet.', PANEL_X + PANEL_W / 2, 210);
-    ctx.fillText('The lake is waiting…', PANEL_X + PANEL_W / 2, 238);
-    drawFish(ctx, speciesById('koi'), PANEL_X + PANEL_W / 2, 330, 150, -0.12, { alpha: 0.5, seed: 3 });
-    return;
+  drawStats(ctx, state);
+  const entries = state.log.slice(-7);
+  const y0 = 208;
+  const rowH = entries.length > 6 ? 31 : 35;
+  if (entries.length === 0) {
+    card(ctx, PANEL_X + 16, y0, PANEL_W - 32, 54);
+    text(ctx, 'Nothing yet — the lake is waiting.', PANEL_X + PANEL_W / 2, y0 + 27,
+      'italic 600 15px ' + SERIF, '#7a5636', 'center');
   }
-  const rows = state.log.slice(-8);
-  rows.forEach((entry, i) => {
-    const y = 134 + i * 58;
-    const isLast = i === rows.length - 1;
-    roundRect(ctx, x, y, w, 51, 8);
-    ctx.fillStyle = isLast ? 'rgba(255,214,140,0.30)' : 'rgba(43,27,15,0.42)';
-    ctx.fill();
-    ctx.strokeStyle = isLast ? 'rgba(255,220,150,0.85)' : 'rgba(255,222,175,0.20)';
-    ctx.lineWidth = isLast ? 2 : 1.2;
-    ctx.stroke();
-    // species icon on a pale disc
-    ctx.fillStyle = 'rgba(250,242,222,0.92)';
-    ctx.beginPath(); ctx.arc(x + 30, y + 25.5, 21, 0, Math.PI * 2); ctx.fill();
-    ctx.strokeStyle = 'rgba(90,60,35,0.5)';
-    ctx.stroke();
-    drawFish(ctx, speciesById(entry.speciesId), x + 30, y + 25.5, entry.speciesId === 'boot' || entry.speciesId === 'can' ? 30 : 40, -0.06, { seed: i + 2 });
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#fff3d6';
-    ctx.font = '900 17px ' + SERIF;
-    ctx.fillText(entry.name, x + 60, y + 17);
-    ctx.fillStyle = 'rgba(247,227,188,0.85)';
-    ctx.font = '15px ' + SERIF;
-    ctx.fillText(entry.kg.toFixed(1) + ' kg', x + 60, y + 38);
-    coinIcon(ctx, x + w - 52, y + 25.5, 10.5);
-    ctx.fillStyle = '#ffd94d';
-    ctx.font = '900 19px ' + SERIF;
-    ctx.textAlign = 'right';
-    ctx.fillText(String(entry.coins), x + w - 12, y + 26);
+  entries.forEach((e, i) => {
+    const y = y0 + i * rowH;
+    const sp = speciesById(e.speciesId);
+    const isBest = state.best && e === state.best;
+    card(ctx, PANEL_X + 16, y, PANEL_W - 32, rowH - 5, isBest ? '#f8ecc9' : PARCH);
+    drawFish(ctx, sp, PANEL_X + 56, y + (rowH - 5) / 2, 48, -0.04, {});
+    text(ctx, e.name + (isBest ? ' ★' : ''), PANEL_X + 90, y + (rowH - 5) / 2,
+      '700 16px ' + SANS, '#4a2e18');
+    text(ctx, e.kg.toFixed(1) + ' kg', PANEL_X + 200, y + (rowH - 5) / 2,
+      '600 15px ' + SANS, '#7a5636');
+    text(ctx, '+' + e.coins, PANEL_X + PANEL_W - 32, y + (rowH - 5) / 2,
+      '700 16px ' + SANS, '#8f5a1e', 'right');
   });
-  // Fill the board below the rows: equipped gear + best catch so far.
-  const gy = 134 + rows.length * 58 + 6;
-  if (gy < 556) {
-    roundRect(ctx, x, gy, w, Math.min(112, 600 - gy), 8);
-    ctx.fillStyle = 'rgba(43,27,15,0.42)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,222,175,0.20)';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-    ctx.textAlign = 'left';
-    ctx.fillStyle = 'rgba(247,227,188,0.7)';
-    ctx.font = '900 11px ' + SERIF;
-    ctx.fillText('ON THE LINE', x + 14, gy + 17);
-    ctx.fillStyle = '#fff3d6';
-    ctx.font = '700 15.5px ' + SERIF;
-    const gearNames = [shopItem('rod', state.gear.rod).name.replace(' Rod', ''),
-      shopItem('line', state.gear.line).name.replace(' Line', ''),
-      shopItem('bait', state.gear.bait).name];
-    ctx.fillText(gearNames.join('  ·  '), x + 14, gy + 40);
-    if (state.best) {
-      ctx.fillStyle = 'rgba(247,227,188,0.85)';
-      ctx.font = 'italic 700 15px ' + SERIF;
-      ctx.fillText('Best: ' + state.best.name + ' ' + state.best.kg.toFixed(1) + ' kg', x + 14, gy + 68);
-      drawFish(ctx, speciesById(state.best.speciesId), x + w - 44, gy + 66, 62, -0.06, { seed: 5 });
-    }
-  }
+  const logBottom = y0 + Math.max(1, entries.length) * rowH + 4;
+  const guideH = 640 - logBottom;
+  if (guideH > 150) drawGuide(ctx, state, logBottom, guideH);
 }
 
+const SHOP_Y = 132;
+const SHOP_ROW_H = 56;
 export function shopRowRects() {
   return SHOP_ROWS.map((row, i) => ({
-    ...row, x: PANEL_X + 16, y: 158 + i * 55, w: PANEL_W - 32, h: 49,
+    kind: row.kind, idx: row.idx,
+    x: PANEL_X + 16, y: SHOP_Y + i * SHOP_ROW_H,
+    w: PANEL_W - 32, h: SHOP_ROW_H - 6,
   }));
 }
 
-const SHOP_BLURB = {
-  rod: ['A trusty starter', 'Longer, surer casts', 'Casts to the far shore'],
-  line: ['Soft and stretchy', 'Holds through surges'],
-  bait: ['Honest and wriggly', 'Glows for night fish', 'Tempts the rarest'],
-};
-const SHOP_LABEL = { rod: 'ROD', line: 'LINE', bait: 'BAIT' };
+function shopStat(kind, item) {
+  if (kind === 'rod') return 'power ' + Math.round(item.power * 100) + '%';
+  if (kind === 'line') return 'strength ' + Math.round(item.strength * 100) + '%';
+  return item.rare > 0 ? 'rare fish +' + Math.round(item.rare * 100) + '%' : 'the honest classic';
+}
+
+function drawShopIcon(ctx, kind, item, cx, cy) {
+  ctx.lineCap = 'round';
+  if (kind === 'rod') {
+    ctx.strokeStyle = item.color;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(cx - 20, cy + 14);
+    ctx.quadraticCurveTo(cx + 2, cy - 8, cx + 22, cy - 16);
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(90,60,32,0.7)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(cx + 22, cy - 16);
+    ctx.quadraticCurveTo(cx + 24, cy + 2, cx + 18, cy + 12);
+    ctx.stroke();
+    ctx.fillStyle = '#d93a2b';
+    ctx.beginPath();
+    ctx.arc(cx + 18, cy + 13, 4, 0, 6.29);
+    ctx.fill();
+  } else if (kind === 'line') {
+    ctx.strokeStyle = '#8a6a44';
+    ctx.lineWidth = 3;
+    for (let i = -1; i <= 1; i++) {
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + i * 6, 17, 6.5, 0, 0, 6.29);
+      ctx.stroke();
+    }
+  } else {
+    ctx.strokeStyle = item.color;
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(cx - 16, cy + 8);
+    ctx.bezierCurveTo(cx - 6, cy - 12, cx + 8, cy + 12, cx + 17, cy - 8);
+    ctx.stroke();
+    ctx.fillStyle = item.color;
+    ctx.beginPath();
+    ctx.arc(cx + 17, cy - 8, 4.6, 0, 6.29);
+    ctx.fill();
+  }
+}
 
 function drawShop(ctx, state) {
-  const cx = PANEL_X + PANEL_W / 2;
-  coinIcon(ctx, cx - 46, 141, 12);
-  carvedText(ctx, state.coins + ' coins', cx + 16, 142, '900 20px ' + SERIF, '#ffd94d');
-  for (const rect of shopRowRects()) {
+  const rects = shopRowRects();
+  rects.forEach((rect, i) => {
     const item = shopItem(rect.kind, rect.idx);
     const owned = state.owned[rect.kind][rect.idx];
     const equipped = state.gear[rect.kind] === rect.idx;
-    const selected = SHOP_ROWS[state.shopSel] === SHOP_ROWS[shopRowRects().indexOf(rect)];
-    roundRect(ctx, rect.x, rect.y, rect.w, rect.h, 8);
-    ctx.fillStyle = equipped ? 'rgba(255,214,140,0.32)' : 'rgba(43,27,15,0.45)';
-    ctx.fill();
-    ctx.strokeStyle = equipped ? '#ffd98f' : 'rgba(255,222,175,0.22)';
-    ctx.lineWidth = equipped ? 2.2 : 1.2;
-    ctx.stroke();
-    // icon
-    ctx.save();
-    ctx.translate(rect.x + 27, rect.y + rect.h / 2);
-    if (rect.kind === 'rod') {
-      ctx.strokeStyle = item.color;
-      ctx.lineWidth = 4.4;
-      ctx.lineCap = 'round';
-      ctx.beginPath(); ctx.moveTo(-15, 13); ctx.quadraticCurveTo(2, -4, 17, -15); ctx.stroke();
-      ctx.strokeStyle = 'rgba(245,248,255,0.9)';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath(); ctx.moveTo(17, -15); ctx.lineTo(13, 8); ctx.stroke();
-      ctx.fillStyle = '#d93a2b';
-      ctx.beginPath(); ctx.arc(13, 10, 3.6, 0, Math.PI * 2); ctx.fill();
-    } else if (rect.kind === 'line') {
-      ctx.strokeStyle = rect.idx === 0 ? '#e8dcc0' : '#7fd4c1';
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.arc(0, 0, 13, 0, Math.PI * 2);
+    const selected = state.shopSel === i;
+    card(ctx, rect.x, rect.y, rect.w, rect.h, selected ? '#fbeec9' : PARCH);
+    if (selected) {
+      ctx.strokeStyle = '#d99a2e';
+      ctx.lineWidth = 3;
+      rr(ctx, rect.x - 1, rect.y - 1, rect.w + 2, rect.h + 2, 11);
       ctx.stroke();
-      ctx.beginPath(); ctx.arc(0, 0, 8, 0, Math.PI * 2); ctx.stroke();
-      ctx.beginPath(); ctx.moveTo(9, 9); ctx.quadraticCurveTo(18, 14, 15, 19); ctx.stroke();
-    } else {
-      ctx.fillStyle = item.color;
-      ctx.beginPath(); ctx.ellipse(0, 2, 15, 7.5, -0.5, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = 'rgba(255,255,255,0.75)';
-      ctx.beginPath(); ctx.ellipse(-5, -2, 6, 2.6, -0.5, 0, Math.PI * 2); ctx.fill();
-      ctx.strokeStyle = '#d9d9d9';
-      ctx.lineWidth = 2.2;
-      ctx.beginPath(); ctx.arc(11, 8, 6, Math.PI * 0.8, Math.PI * 2.1); ctx.stroke();
     }
-    ctx.restore();
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillStyle = 'rgba(247,227,188,0.65)';
-    ctx.font = '900 10.5px ' + SERIF;
-    ctx.fillText(SHOP_LABEL[rect.kind] + ' · TIER ' + (rect.idx + 1), rect.x + 54, rect.y + 11);
-    ctx.fillStyle = '#fff3d6';
-    ctx.font = '900 16.5px ' + SERIF;
-    ctx.fillText(item.name, rect.x + 54, rect.y + 27);
-    ctx.fillStyle = 'rgba(247,227,188,0.78)';
-    ctx.font = 'italic 12.5px ' + SERIF;
-    ctx.fillText(SHOP_BLURB[rect.kind][rect.idx], rect.x + 54, rect.y + 42);
-    ctx.textAlign = 'right';
+    drawShopIcon(ctx, rect.kind, item, rect.x + 34, rect.y + rect.h / 2);
+    text(ctx, item.name, rect.x + 66, rect.y + 17, '700 16.5px ' + SANS, '#4a2e18');
+    text(ctx, rect.kind.toUpperCase() + ' · ' + shopStat(rect.kind, item),
+      rect.x + 66, rect.y + 37, '600 13px ' + SANS, '#8a6a44');
     if (equipped) {
-      ctx.fillStyle = '#b8e986';
-      ctx.font = '900 13px ' + SERIF;
-      ctx.fillText('✓ IN USE', rect.x + rect.w - 11, rect.y + 25);
+      ctx.fillStyle = '#4d7a44';
+      rr(ctx, rect.x + rect.w - 76, rect.y + 13, 62, 24, 12);
+      ctx.fill();
+      text(ctx, 'EQUIPPED', rect.x + rect.w - 45, rect.y + 26,
+        '700 11.5px ' + SANS, '#f2f7e8', 'center');
     } else if (owned) {
-      ctx.fillStyle = '#ffe9bb';
-      ctx.font = '900 13px ' + SERIF;
-      ctx.fillText('OWNED', rect.x + rect.w - 11, rect.y + 25);
+      text(ctx, 'owned', rect.x + rect.w - 16, rect.y + 25,
+        'italic 700 14px ' + SERIF, '#4d7a44', 'right');
     } else {
-      coinIcon(ctx, rect.x + rect.w - 58, rect.y + 25, 10);
-      ctx.fillStyle = state.coins >= item.price ? '#ffd94d' : 'rgba(255,160,140,0.9)';
-      ctx.font = '900 19px ' + SERIF;
-      ctx.fillText(String(item.price), rect.x + rect.w - 11, rect.y + 26);
+      const afford = state.coins >= item.price;
+      text(ctx, item.price + '¢', rect.x + rect.w - 16, rect.y + 25,
+        '700 18px ' + SANS, afford ? '#8f5a1e' : '#b0553f', 'right');
     }
-    void selected;
-  }
+  });
+  const y = SHOP_Y + SHOP_ROWS.length * SHOP_ROW_H + 4;
+  card(ctx, PANEL_X + 16, y, PANEL_W - 32, 640 - y, '#f2e2bc');
+  text(ctx, 'Purse: ' + state.coins + ' coins', PANEL_X + 32, y + 22,
+    '700 17px ' + SANS, '#4a2e18');
+  text(ctx, '↑↓ choose · ENTER buy / equip', PANEL_X + 32, y + 46,
+    '600 14px ' + SANS, '#7a5636');
+  text(ctx, 'Better gear, rarer fish.', PANEL_X + 32, y + 68,
+    'italic 600 14px ' + SERIF, '#8a6a44');
 }
 
-// --- HUD -------------------------------------------------------------------
-export function drawHud(ctx, state) {
-  const g = ctx.createLinearGradient(0, 0, 0, 54);
-  g.addColorStop(0, 'rgba(16,14,34,0.78)');
-  g.addColorStop(1, 'rgba(16,14,34,0.42)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, SCENE_W, 54);
-  ctx.fillStyle = 'rgba(255,214,150,0.5)';
-  ctx.fillRect(0, 54, SCENE_W, 1.6);
-  ctx.textBaseline = 'middle';
-  // clock + phase
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#fff3d6';
-  ctx.font = '900 27px ' + SERIF;
-  ctx.fillText(clockText(state.minutes), 20, 28);
-  ctx.fillStyle = '#ffd98f';
-  ctx.font = 'italic 700 17px ' + SERIF;
-  ctx.fillText(phaseName(state.minutes), 130, 29);
-  // day progress arc, clear of the clock digits
-  const dayT = (state.minutes - 360) / 840;
-  ctx.strokeStyle = 'rgba(255,240,210,0.35)';
-  ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.arc(112, 27, 10, Math.PI * 0.75, Math.PI * 2.25); ctx.stroke();
-  ctx.strokeStyle = '#ffb84d';
-  ctx.beginPath(); ctx.arc(112, 27, 10, Math.PI * 0.75, Math.PI * 0.75 + dayT * Math.PI * 1.5); ctx.stroke();
-  // spot pills
-  SPOTS.forEach((spot, i) => {
-    const x = 252 + i * 128, y = 11, w = 120, h = 32;
-    roundRect(ctx, x, y, w, h, 16);
-    const active = state.spot === i;
-    ctx.fillStyle = active ? 'rgba(255,184,77,0.92)' : 'rgba(30,34,58,0.66)';
-    ctx.fill();
-    ctx.strokeStyle = active ? '#ffe9bb' : 'rgba(255,240,210,0.4)';
-    ctx.lineWidth = 1.6;
-    ctx.stroke();
-    ctx.fillStyle = active ? '#4a2c10' : 'rgba(255,243,214,0.88)';
-    ctx.font = '900 14.5px ' + SERIF;
-    ctx.textAlign = 'center';
-    ctx.fillText(spot.key + ' ' + spot.name, x + w / 2, y + h / 2 + 0.5);
-  });
-  // caught + coins
-  ctx.textAlign = 'left';
-  ctx.fillStyle = '#fff3d6';
-  ctx.font = '900 20px ' + SERIF;
-  ctx.fillText('Caught ' + state.caught, 648, 28);
-  coinIcon(ctx, 762, 27, 12);
-  ctx.fillStyle = '#ffd94d';
-  ctx.font = '900 22px ' + SERIF;
-  ctx.fillText(String(state.coins), 790, 28);
-  // tension gauge
-  const tension = state.hooked ? state.hooked.tension
-    : (state.displayTension == null ? 0.16 : state.displayTension);
-  const gx = 846, gy = 22, gw = 118, gh = 15;
-  ctx.fillStyle = 'rgba(255,243,214,0.9)';
-  ctx.font = '900 10.5px ' + SERIF;
-  ctx.textAlign = 'left';
-  ctx.fillText('LINE TENSION', gx, gy - 12);
-  roundRect(ctx, gx, gy + 3, gw, gh, 7);
-  ctx.fillStyle = 'rgba(10,12,26,0.8)';
+function drawFooter(ctx, state) {
+  const y = 650;
+  ctx.fillStyle = 'rgba(40,26,16,0.5)';
+  rr(ctx, PANEL_X + 16, y, PANEL_W - 32, 56, 10);
   ctx.fill();
-  // zones: slack / green / danger
-  const zones = [[0, 0.3, '#5b7fa6'], [0.3, 0.78, '#57b95e'], [0.78, 1, '#d9534a']];
-  for (const [z0, z1, col] of zones) {
-    ctx.fillStyle = col;
-    ctx.globalAlpha = 0.55;
-    ctx.fillRect(gx + 2 + z0 * (gw - 4), gy + 5, (z1 - z0) * (gw - 4), gh - 4);
-    ctx.globalAlpha = 1;
-  }
-  const tx = gx + 2 + Math.min(1, tension) * (gw - 4);
-  ctx.fillStyle = tension > 0.92 ? '#ff5a4a' : '#ffffff';
-  ctx.beginPath();
-  ctx.moveTo(tx, gy + 2);
-  ctx.lineTo(tx - 5, gy - 4);
-  ctx.lineTo(tx + 5, gy - 4);
-  ctx.closePath(); ctx.fill();
-  ctx.fillRect(tx - 1.6, gy + 3, 3.2, gh);
-  ctx.strokeStyle = 'rgba(255,240,210,0.55)';
+  ctx.strokeStyle = 'rgba(255,226,190,0.28)';
   ctx.lineWidth = 1.4;
-  roundRect(ctx, gx, gy + 3, gw, gh, 7);
+  ctx.stroke();
+  text(ctx, RODS[state.gear.rod].name + ' · ' + BAITS[state.gear.bait].name,
+    PANEL_X + 32, y + 18, '700 14.5px ' + SANS, '#f2e2bc');
+  text(ctx, 'SPACE cast · 1–3 spots · S shop · M mute',
+    PANEL_X + 32, y + 40, '600 13px ' + SANS, '#d9c49a');
+}
+
+export function drawPanel(ctx, state) {
+  drawWood(ctx, state);
+  drawHeader(ctx, state);
+  drawTabs(ctx, state);
+  if (state.shopOpen) drawShop(ctx, state);
+  else drawLog(ctx, state);
+  drawFooter(ctx, state);
+}
+
+function hudPill(ctx, x, y, w, h, active) {
+  ctx.fillStyle = active ? 'rgba(246,231,200,0.94)' : 'rgba(24,26,48,0.58)';
+  rr(ctx, x, y, w, h, h / 2);
+  ctx.fill();
+  ctx.strokeStyle = active ? 'rgba(143,90,30,0.8)' : 'rgba(255,240,214,0.35)';
+  ctx.lineWidth = 1.6;
   ctx.stroke();
 }
 
-// --- prompts, meters, overlays ---------------------------------------------
-export function drawPrompts(ctx, state) {
-  ctx.textBaseline = 'middle';
-  let prompt = '';
-  if (state.screen === 'play' && !state.shopOpen && !state.paused) {
-    if (state.phase === 'idle') prompt = 'Hold SPACE or mouse to charge your cast · 1/2/3 spot · S shop';
-    else if (state.phase === 'charging') prompt = 'Release to cast!';
-    else if (state.phase === 'waiting') prompt = 'Watch the bobber…';
-    else if (state.phase === 'nibble') prompt = 'A nibble — don\'t strike yet…';
-    else if (state.phase === 'bite') prompt = 'STRIKE! Press SPACE!';
-    else if (state.phase === 'hooked') prompt = 'Hold to reel · keep tension in the green!';
-    else if (state.phase === 'caught') prompt = '';
-    else if (state.phase === 'message') prompt = '';
-  }
-  if (prompt) {
-    ctx.font = '700 17px ' + SERIF;
-    const w = ctx.measureText(prompt).width + 44;
-    const x = SCENE_W / 2 - w / 2, y = H - 52;
-    roundRect(ctx, x, y, w, 36, 18);
-    ctx.fillStyle = state.phase === 'bite' ? 'rgba(150,52,20,0.88)' : 'rgba(16,16,36,0.72)';
+export function drawHud(ctx, state) {
+  // clock + phase
+  hudPill(ctx, 14, 11, 230, 32, false);
+  text(ctx, clockText(state.minutes), 30, 28, '700 20px ' + SANS, '#fdf3da');
+  text(ctx, phaseName(state.minutes), 98, 28, '600 16px ' + SANS, '#f2d9ae');
+  // spot pills (click targets live at x 252..636, y 11..43)
+  SPOTS.forEach((spot, i) => {
+    const x = 252 + i * 128;
+    const active = state.spot === i;
+    hudPill(ctx, x, 11, 122, 32, active);
+    text(ctx, spot.key + ' ' + spot.name.replace(' Shallows', '').replace(' Pool', '').replace(' Point', ''),
+      x + 61, 28, '700 16px ' + SANS, active ? '#4a2e18' : '#fdf3da', 'center');
+  });
+  // caught + coins
+  hudPill(ctx, 648, 11, 318, 32, false);
+  text(ctx, 'Caught ' + state.caught, 668, 28, '700 19px ' + SANS, '#fdf3da');
+  text(ctx, "Day's worth " + state.dayWorth, 948, 28, '700 19px ' + SANS, '#ffd98a', 'right');
+
+  // tension meter while a fish is on (or freshly landed)
+  const tension = state.displayTension != null ? state.displayTension
+    : (state.hooked ? state.hooked.tension : null);
+  if (tension != null && ['hooked', 'caught', 'bite'].includes(state.phase)) {
+    const x = 14, y = 72, w = 320, h = 16;
+    ctx.fillStyle = 'rgba(24,26,48,0.62)';
+    rr(ctx, x - 6, y - 22, w + 12, 52, 10);
     ctx.fill();
-    ctx.strokeStyle = 'rgba(255,222,175,0.55)';
-    ctx.lineWidth = 1.4;
-    ctx.stroke();
-    ctx.fillStyle = '#fff3d6';
-    ctx.textAlign = 'center';
-    ctx.fillText(prompt, SCENE_W / 2, y + 19);
-  }
-  // cast power meter
-  if (state.phase === 'charging') {
-    const x = 330, y = 560, w = 320, h = 24;
-    ctx.fillStyle = 'rgba(16,16,36,0.78)';
-    roundRect(ctx, x - 12, y - 34, w + 24, 72, 12);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,222,175,0.6)';
-    ctx.stroke();
-    ctx.fillStyle = '#fff3d6';
-    ctx.font = '900 15px ' + SERIF;
-    ctx.textAlign = 'left';
-    ctx.fillText('CAST POWER', x, y - 18);
-    roundRect(ctx, x, y, w, h, 9);
-    ctx.fillStyle = 'rgba(0,0,0,0.55)';
-    ctx.fill();
-    const pg = ctx.createLinearGradient(x, 0, x + w, 0);
-    pg.addColorStop(0, '#57b95e');
-    pg.addColorStop(0.65, '#ffd94d');
-    pg.addColorStop(1, '#ff7a3d');
-    ctx.fillStyle = pg;
-    roundRect(ctx, x + 2, y + 2, Math.max(8, (w - 4) * state.power), h - 4, 7);
-    ctx.fill();
-  }
-  // reel progress
-  if (state.phase === 'hooked' && state.hooked) {
-    const x = 330, y = 612, w = 320, h = 17;
-    ctx.font = '900 14px ' + SERIF;
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#fff3d6';
-    ctx.fillText('REELING IN', x, y - 13);
-    roundRect(ctx, x, y, w, h, 8);
-    ctx.fillStyle = 'rgba(10,12,26,0.75)';
-    ctx.fill();
-    ctx.fillStyle = '#7fd4c1';
-    roundRect(ctx, x + 2, y + 2, Math.max(6, (w - 4) * state.hooked.progress), h - 4, 6);
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(255,240,210,0.6)';
-    roundRect(ctx, x, y, w, h, 8);
-    ctx.stroke();
-  }
-  // catch pop
-  if (state.phase === 'caught' && state.caughtPose) {
-    const p = state.caughtPose;
-    const pop = Math.min(1, state.phaseT * 3.2);
-    const scale = 0.7 + 0.3 * (1 - Math.pow(1 - pop, 3));
-    ctx.save();
-    ctx.translate(618, 128);
-    ctx.scale(scale, scale);
-    ctx.textAlign = 'center';
-    ctx.font = '900 44px ' + SERIF;
-    ctx.lineWidth = 8;
-    ctx.strokeStyle = 'rgba(60,32,12,0.9)';
-    const title = p.species.name + '!';
-    ctx.strokeText(title, 0, 0);
-    const tg = ctx.createLinearGradient(0, -26, 0, 16);
-    tg.addColorStop(0, '#fff7da');
-    tg.addColorStop(1, '#ffb84d');
-    ctx.fillStyle = tg;
-    ctx.fillText(title, 0, 0);
-    ctx.font = '900 24px ' + SERIF;
-    ctx.lineWidth = 6;
-    const sub = p.kg.toFixed(1) + ' kg  ·  +' + p.coins + ' coins';
-    ctx.strokeText(sub, 0, 40);
-    ctx.fillStyle = '#fff3d6';
-    ctx.fillText(sub, 0, 40);
-    ctx.restore();
-  }
-  // message
-  if (state.phase === 'message' && state.message) {
-    ctx.textAlign = 'center';
-    ctx.font = '900 40px ' + SERIF;
-    ctx.lineWidth = 8;
-    ctx.strokeStyle = 'rgba(40,24,40,0.9)';
-    ctx.strokeText(state.message, SCENE_W / 2, 150);
-    ctx.fillStyle = '#ffe9bb';
-    ctx.fillText(state.message, SCENE_W / 2, 150);
-    if (state.messageSub) {
-      ctx.font = 'italic 700 19px ' + SERIF;
-      ctx.lineWidth = 5;
-      ctx.strokeText(state.messageSub, SCENE_W / 2, 188);
-      ctx.fillStyle = '#fff3d6';
-      ctx.fillText(state.messageSub, SCENE_W / 2, 188);
+    text(ctx, 'Line tension', x, y - 10, '700 14px ' + SANS, '#fdf3da');
+    const zones = [[0, 0.3, '#7d94b8'], [0.3, 0.92, '#69a85c'], [0.92, 1, '#d95f43']];
+    for (const [a, b, col] of zones) {
+      ctx.fillStyle = col;
+      ctx.fillRect(x + a * w, y, (b - a) * w, h);
     }
+    ctx.strokeStyle = 'rgba(255,246,226,0.7)';
+    ctx.lineWidth = 1.6;
+    rr(ctx, x, y, w, h, 5);
+    ctx.stroke();
+    const px = x + Math.max(0, Math.min(1, tension)) * w;
+    ctx.fillStyle = '#fff6da';
+    ctx.beginPath();
+    ctx.moveTo(px, y - 5);
+    ctx.lineTo(px - 7, y - 14);
+    ctx.lineTo(px + 7, y - 14);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillRect(px - 1.6, y - 4, 3.2, h + 8);
   }
-  if (state.muted) {
-    ctx.fillStyle = 'rgba(255,243,214,0.85)';
-    ctx.font = '700 14px ' + SERIF;
-    ctx.textAlign = 'left';
-    ctx.fillText('muted (M)', 20, H - 24);
+
+  // cast power while charging
+  if (state.phase === 'charging') {
+    const x = 330, y = 636, w = 320, h = 18;
+    ctx.fillStyle = 'rgba(24,26,48,0.62)';
+    rr(ctx, x - 8, y - 28, w + 16, 58, 10);
+    ctx.fill();
+    text(ctx, 'Cast power', x, y - 14, '700 14px ' + SANS, '#fdf3da');
+    const g = ctx.createLinearGradient(x, 0, x + w, 0);
+    g.addColorStop(0, '#69a85c');
+    g.addColorStop(0.7, '#f2c14e');
+    g.addColorStop(1, '#d95f43');
+    ctx.fillStyle = 'rgba(255,246,226,0.22)';
+    rr(ctx, x, y, w, h, 6);
+    ctx.fill();
+    ctx.fillStyle = g;
+    rr(ctx, x, y, Math.max(10, state.power * w), h, 6);
+    ctx.fill();
   }
 }
 
+const PROMPTS = {
+  idle: 'Hold SPACE to charge your cast',
+  charging: 'Release to throw!',
+  casting: '',
+  waiting: 'Watch the bobber…',
+  nibble: 'A nibble… wait for the dive',
+  bite: 'STRIKE! Press SPACE now!',
+  hooked: 'Hold to reel — ease off in the red',
+  message: '',
+  caught: '',
+};
+
+export function drawPrompts(ctx, state) {
+  if (state.screen !== 'play' || state.shopOpen) return;
+  if (state.phase === 'caught' && state.caughtPose) {
+    const p = state.caughtPose;
+    const label = p.species.name + ' · ' + p.kg.toFixed(1) + ' kg · +' + p.coins + ' coins';
+    ctx.font = '700 24px ' + SERIF;
+    const w = ctx.measureText(label).width + 56;
+    const x = SCENE_W / 2 - w / 2, y = 56;
+    card(ctx, x, y, w, 46, '#fbeec9');
+    text(ctx, '★ ' + label, SCENE_W / 2, y + 24, '700 24px ' + SERIF, '#4a2e18', 'center');
+    return;
+  }
+  if (state.phase === 'message' && state.message) {
+    const w = 430, x = SCENE_W / 2 - w / 2, y = 56;
+    card(ctx, x, y, w, 64);
+    text(ctx, state.message, SCENE_W / 2, y + 24, '700 23px ' + SERIF, '#4a2e18', 'center');
+    text(ctx, state.messageSub, SCENE_W / 2, y + 48, '600 15px ' + SANS, '#7a5636', 'center');
+    return;
+  }
+  const label = PROMPTS[state.phase];
+  if (!label) return;
+  ctx.font = '700 19px ' + SANS;
+  const w = ctx.measureText(label).width + 48;
+  const x = SCENE_W / 2 - w / 2, y = H - 58;
+  ctx.fillStyle = state.phase === 'bite' ? 'rgba(143,31,22,0.88)' : 'rgba(24,26,48,0.68)';
+  rr(ctx, x, y, w, 40, 20);
+  ctx.fill();
+  ctx.strokeStyle = 'rgba(255,240,214,0.45)';
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+  text(ctx, label, SCENE_W / 2, y + 21, '700 19px ' + SANS, '#fdf3da', 'center');
+}
+
 export function drawOverlays(ctx, state) {
-  ctx.textBaseline = 'middle';
-  if (state.screen === 'title') {
-    const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, 'rgba(20,16,44,0.34)');
-    g.addColorStop(0.6, 'rgba(20,16,44,0.08)');
-    g.addColorStop(1, 'rgba(20,16,44,0.42)');
-    ctx.fillStyle = g;
+  if (state.paused && state.screen === 'play') {
+    ctx.fillStyle = 'rgba(14,14,34,0.55)';
     ctx.fillRect(0, 0, SCENE_W, H);
-    ctx.textAlign = 'center';
-    ctx.font = '900 96px ' + SERIF;
-    ctx.lineWidth = 14;
-    ctx.strokeStyle = 'rgba(52,28,10,0.92)';
-    ctx.strokeText('DUSKLINE', SCENE_W / 2, 168);
-    const tg = ctx.createLinearGradient(0, 116, 0, 214);
-    tg.addColorStop(0, '#fff7da');
-    tg.addColorStop(0.55, '#ffd98f');
-    tg.addColorStop(1, '#ff9a3d');
-    ctx.fillStyle = tg;
-    ctx.fillText('DUSKLINE', SCENE_W / 2, 168);
-    ctx.font = 'italic 700 25px ' + SERIF;
-    ctx.lineWidth = 6;
-    ctx.strokeStyle = 'rgba(40,24,40,0.85)';
-    ctx.strokeText('one golden day on the lake', SCENE_W / 2, 232);
-    ctx.fillStyle = '#fff3d6';
-    ctx.fillText('one golden day on the lake', SCENE_W / 2, 232);
+    card(ctx, SCENE_W / 2 - 190, 286, 380, 130);
+    text(ctx, 'Paused', SCENE_W / 2, 330, '700 36px ' + SERIF, '#4a2e18', 'center');
+    text(ctx, 'P or Esc to return to the lake', SCENE_W / 2, 372,
+      '600 16px ' + SANS, '#7a5636', 'center');
+    return;
+  }
+  if (state.screen === 'title') {
+    const g = ctx.createLinearGradient(0, 120, 0, 560);
+    g.addColorStop(0, 'rgba(16,16,40,0)');
+    g.addColorStop(0.5, 'rgba(16,16,40,0.42)');
+    g.addColorStop(1, 'rgba(16,16,40,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 120, SCENE_W, 440);
+    ctx.save();
+    ctx.shadowColor = 'rgba(20,10,20,0.65)';
+    ctx.shadowBlur = 18;
+    ctx.shadowOffsetY = 4;
+    text(ctx, 'DUSKLINE', SCENE_W / 2, 238, '700 92px ' + SERIF, '#fdf3da', 'center');
+    ctx.restore();
+    text(ctx, 'one golden day on the lake', SCENE_W / 2, 296,
+      'italic 600 26px ' + SERIF, '#ffd98a', 'center');
+    card(ctx, SCENE_W / 2 - 300, 336, 600, 158);
     const lines = [
-      'Hold SPACE to charge · release to cast',
-      'Strike on the big dip — then reel, keeping tension green',
-      '1/2/3 change spot · S tackle shop · P pause · M mute',
+      'Hold SPACE to charge, release to cast.',
+      'Nibbles tease — strike when the bobber dives with a !',
+      'Hold to reel, ease off before the line snaps.',
+      'Fill the log before nightfall at 20:00.',
     ];
-    ctx.font = '700 19px ' + SERIF;
     lines.forEach((line, i) => {
-      ctx.lineWidth = 5;
-      ctx.strokeText(line, SCENE_W / 2, 548 + i * 32);
-      ctx.fillStyle = '#fff3d6';
-      ctx.fillText(line, SCENE_W / 2, 548 + i * 32);
+      text(ctx, line, SCENE_W / 2, 368 + i * 30, '600 18px ' + SANS, '#4a2e18', 'center');
     });
-    const pulse = 0.72 + 0.28 * Math.sin(state.t * 3.4);
-    ctx.globalAlpha = pulse;
-    ctx.font = '900 27px ' + SERIF;
-    ctx.lineWidth = 7;
-    ctx.strokeText('Press ENTER to cast off', SCENE_W / 2, 668);
-    ctx.fillStyle = '#ffd94d';
-    ctx.fillText('Press ENTER to cast off', SCENE_W / 2, 668);
-    ctx.globalAlpha = 1;
+    ctx.fillStyle = 'rgba(143,31,22,0.92)';
+    rr(ctx, SCENE_W / 2 - 170, 522, 340, 52, 26);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,240,214,0.6)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    text(ctx, 'Press ENTER to fish', SCENE_W / 2, 549, '700 21px ' + SANS, '#fdf3da', 'center');
+    return;
   }
   if (state.screen === 'dayend') {
-    ctx.fillStyle = 'rgba(10,12,32,0.38)';
+    ctx.fillStyle = 'rgba(10,12,32,0.45)';
     ctx.fillRect(0, 0, SCENE_W, H);
-    const w = 440, h = 262, x = SCENE_W / 2 - w / 2, y = 196;
-    roundRect(ctx, x, y, w, h, 16);
-    const g = ctx.createLinearGradient(0, y, 0, y + h);
-    g.addColorStop(0, 'rgba(66,44,26,0.96)');
-    g.addColorStop(1, 'rgba(44,29,17,0.96)');
-    ctx.fillStyle = g;
-    ctx.fill();
-    ctx.strokeStyle = '#e8c98a';
-    ctx.lineWidth = 2.6;
+    const w = 560, x = SCENE_W / 2 - w / 2, y = 118;
+    card(ctx, x, y, w, 452, '#f8ecc9');
+    text(ctx, 'Nightfall', SCENE_W / 2, y + 52, '700 46px ' + SERIF, '#4a2e18', 'center');
+    text(ctx, 'the lake keeps its secrets till dawn', SCENE_W / 2, y + 92,
+      'italic 600 18px ' + SERIF, '#7a5636', 'center');
+    ctx.strokeStyle = 'rgba(150,110,60,0.5)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(x + 60, y + 118);
+    ctx.lineTo(x + w - 60, y + 118);
     ctx.stroke();
-    carvedText(ctx, 'DAY 1 — DUSK FALLS', SCENE_W / 2, y + 42, '900 30px ' + SERIF, '#ffe9bb');
-    ctx.strokeStyle = 'rgba(255,222,175,0.4)';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath(); ctx.moveTo(x + 44, y + 70); ctx.lineTo(x + w - 44, y + 70); ctx.stroke();
-    ctx.textAlign = 'center';
-    ctx.fillStyle = '#fff3d6';
-    ctx.font = '700 23px ' + SERIF;
-    const best = state.best ? state.best.name + ' ' + state.best.kg.toFixed(1) + ' kg' : '—';
-    ctx.fillText(state.caught + ' fish  ·  worth ' + state.dayWorth + ' coins', SCENE_W / 2, y + 108);
-    ctx.font = '700 21px ' + SERIF;
-    ctx.fillText('best catch: ' + best, SCENE_W / 2, y + 146);
+    text(ctx, 'Caught ' + state.caught, x + 70, y + 158, '700 24px ' + SERIF, '#4a2e18');
+    text(ctx, "Day's worth " + state.dayWorth + ' coins', x + w - 70, y + 158,
+      '700 24px ' + SERIF, '#8f5a1e', 'right');
     if (state.best) {
-      drawFish(ctx, speciesById(state.best.speciesId), SCENE_W / 2, y + 188, 104, -0.08, { seed: 6 });
+      const sp = speciesById(state.best.speciesId);
+      text(ctx, 'Best of the day', SCENE_W / 2, y + 202, '700 16px ' + SANS, '#8a6a44', 'center');
+      drawFish(ctx, sp, SCENE_W / 2, y + 262, 250, -0.08, {});
+      text(ctx, sp.name + ' · ' + state.best.kg.toFixed(1) + ' kg · +' + state.best.coins + ' coins',
+        SCENE_W / 2, y + 330, '700 21px ' + SERIF, '#4a2e18', 'center');
     }
-    ctx.fillStyle = '#ffd94d';
-    ctx.font = '900 19px ' + SERIF;
-    ctx.fillText('Press ENTER for another day', SCENE_W / 2, y + h - 24);
+    ctx.fillStyle = 'rgba(143,31,22,0.92)';
+    rr(ctx, SCENE_W / 2 - 190, y + 368, 380, 52, 26);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,240,214,0.6)';
+    ctx.lineWidth = 2;
+    ctx.stroke();
+    text(ctx, 'ENTER — fish another dawn', SCENE_W / 2, y + 395,
+      '700 20px ' + SANS, '#fdf3da', 'center');
   }
-  if (state.paused && state.screen === 'play') {
-    ctx.fillStyle = 'rgba(12,12,32,0.5)';
-    ctx.fillRect(0, 0, SCENE_W, H);
-    ctx.textAlign = 'center';
-    ctx.font = '900 54px ' + SERIF;
-    ctx.lineWidth = 10;
-    ctx.strokeStyle = 'rgba(40,24,40,0.9)';
-    ctx.strokeText('PAUSED', SCENE_W / 2, 320);
-    ctx.fillStyle = '#ffe9bb';
-    ctx.fillText('PAUSED', SCENE_W / 2, 320);
-    ctx.font = '700 19px ' + SERIF;
-    ctx.fillText('P or Esc to keep fishing', SCENE_W / 2, 368);
-  }
-  void W;
 }
