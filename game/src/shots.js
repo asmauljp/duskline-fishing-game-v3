@@ -29,11 +29,12 @@ function stageCover(state) {
   state.phase = 'caught';
   state.phaseT = 0.9;
   // Hero pose: head turned back toward the angler (render flips the fish),
-  // mouth up-left at the end of a taut line, tail sweeping down-right
-  // into the splash. Len 372 keeps the koi dominant at thumbnail size.
+  // mouth up-left at the end of a taut line, body arcing like a leap and
+  // tail sweeping down-right into the splash. The sleeker koi carries a
+  // slightly longer len so it stays dominant at thumbnail size.
   state.caughtPose = {
     species: speciesById('koi'), kg: 3.1, coins: 81,
-    x: 688, y: 348, len: 372, angle: 0.4,
+    x: 680, y: 338, len: 410, angle: 0.44,
   };
   state.displayTension = 0.58;
   state.ripples.push({ x: 800, y: SURFACE_Y + 8, r: 130, max: 200, t: 0.7, dur: 1.6 });

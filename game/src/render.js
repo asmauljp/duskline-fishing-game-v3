@@ -102,19 +102,27 @@ function drawSky(ctx, state, p) {
     ctx.beginPath(); ctx.arc(p.moonX - 11, p.moonY - 12, 20, 0, Math.PI * 2); ctx.fill();
   }
 
-  // clouds: clustered puffs, tinted by the hour, lit from the sun side
+  // clouds: soft layered puffs, tinted by the hour, lit from the sun
+  // side. Each puff is a wide faint halo under a smaller body with a
+  // thin shaded underside, at low alpha, so dusk clouds glow instead
+  // of sitting on the sky as flat pink slabs.
   for (const c of state.decor.clouds) {
     const cx = ((c.x + state.t * c.v) % 1120) - 70;
-    const base = p.dark > 0.6 ? 'rgba(52,54,92,' : p.golden > 0.35 ? 'rgba(250,196,168,' : 'rgba(255,252,248,';
-    const shade = p.dark > 0.6 ? 'rgba(34,36,66,' : p.golden > 0.35 ? 'rgba(214,138,140,' : 'rgba(196,216,238,';
+    const base = p.dark > 0.6 ? 'rgba(62,64,102,' : p.golden > 0.35 ? 'rgba(252,216,192,' : 'rgba(255,252,248,';
+    const shade = p.dark > 0.6 ? 'rgba(38,40,72,' : p.golden > 0.35 ? 'rgba(206,152,158,' : 'rgba(196,216,238,';
     for (let i = 0; i < c.puffs; i++) {
-      const px = cx + (hashNoise(c.seed + i * 1.7) - 0.5) * 104 * c.s;
-      const py = c.y * 0.82 + (hashNoise(c.seed + i * 2.9) - 0.5) * 24 * c.s;
-      const pr = (12 + hashNoise(c.seed + i * 4.1) * 16) * c.s;
-      ctx.fillStyle = shade + '0.30)';
-      ctx.beginPath(); ctx.ellipse(px, py + pr * 0.34, pr * 1.25, pr * 0.62, 0, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = base + '0.50)';
-      ctx.beginPath(); ctx.ellipse(px, py, pr * 1.25, pr * 0.66, 0, 0, Math.PI * 2); ctx.fill();
+      const px = cx + (hashNoise(c.seed + i * 1.7) - 0.5) * 124 * c.s;
+      const py = c.y * 0.82 + (hashNoise(c.seed + i * 2.9) - 0.5) * 30 * c.s;
+      const pr = (9 + hashNoise(c.seed + i * 4.1) * 21) * c.s;
+      const squash = 0.44 + hashNoise(c.seed + i * 5.3) * 0.18;
+      ctx.fillStyle = base + '0.13)';
+      ctx.beginPath(); ctx.ellipse(px, py, pr * 1.85, pr * squash * 1.5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = shade + '0.16)';
+      ctx.beginPath(); ctx.ellipse(px, py + pr * 0.30, pr * 1.35, pr * squash, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = base + '0.34)';
+      ctx.beginPath(); ctx.ellipse(px, py, pr * 1.4, pr * squash, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = base + '0.22)';
+      ctx.beginPath(); ctx.ellipse(px - pr * 0.35, py - pr * 0.22, pr * 0.85, pr * squash * 0.8, 0, 0, Math.PI * 2); ctx.fill();
     }
   }
 
@@ -246,17 +254,22 @@ function drawWater(ctx, state, p) {
 
   // sun / moon glitter path
   const gx = p.dark > 0.7 ? p.moonX : p.sunX;
-  const gAlpha = p.dark > 0.7 ? 0.5 : 0.35 + p.golden * 0.55;
-  for (let i = 0; i < 90; i++) {
+  const gAlpha = p.dark > 0.7 ? 0.5 : 0.42 + p.golden * 0.62;
+  for (let i = 0; i < 130; i++) {
     const fy = hashNoise(i * 1.93 + 3);
     const y = SURFACE_Y + 6 + fy * (H - SURFACE_Y - 20);
-    const spread = 16 + fy * 95;
+    const spread = 14 + fy * 88;
     const x = gx + (hashNoise(i * 2.71 + 8) - 0.5) * 2 * spread
       + Math.sin(state.t * 1.6 + i) * 4;
-    const w = (5 + hashNoise(i * 4.3) * 22) * (0.5 + fy);
-    ctx.globalAlpha = gAlpha * (0.35 + 0.65 * hashNoise(i * 6.1 + Math.floor(state.t * 2)));
-    ctx.fillStyle = p.dark > 0.7 ? '#dfe6fa' : p.golden > 0.3 ? '#ffc06a' : '#fff3cf';
-    rr(ctx, x - w / 2, y, w, 2.6, 1.3); ctx.fill();
+    const w = (6 + hashNoise(i * 4.3) * 26) * (0.5 + fy);
+    ctx.globalAlpha = Math.min(1, gAlpha * (0.40 + 0.70 * hashNoise(i * 6.1 + Math.floor(state.t * 2))));
+    ctx.fillStyle = p.dark > 0.7 ? '#dfe6fa' : p.golden > 0.3 ? '#ffbe5e' : '#fff3cf';
+    rr(ctx, x - w / 2, y, w, 3.1, 1.5); ctx.fill();
+    if (hashNoise(i * 8.3) > 0.72) {
+      ctx.globalAlpha = Math.min(1, ctx.globalAlpha + 0.25);
+      ctx.fillStyle = '#fff6da';
+      rr(ctx, x - w * 0.22, y + 0.5, w * 0.44, 2.0, 1.0); ctx.fill();
+    }
   }
   ctx.globalAlpha = 1;
 
