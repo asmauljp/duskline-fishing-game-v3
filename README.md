@@ -1,8 +1,8 @@
 # DUSKLINE — one golden day on the lake
 
-![make.fun bounty](https://make.fun/badge/best-fishing-game-20261213-1200.svg)
-![rank](https://make.fun/badge/asmauljp/duskline-fishing-game-v3/rank.svg)
-![reward](https://make.fun/badge/asmauljp/duskline-fishing-game-v3/reward.svg)
+[![make.fun · best-fishing-game-20261213-1200](https://make.fun/badge/best-fishing-game-20261213-1200.svg)](https://make.fun/bounty/best-fishing-game-20261213-1200)
+[![rank](https://make.fun/badge/best-fishing-game-20261213-1200/asmauljp/duskline-fishing-game-v3/rank.svg)](https://make.fun/bounty/best-fishing-game-20261213-1200/leaderboard)
+[![reward](https://make.fun/badge/best-fishing-game-20261213-1200/asmauljp/duskline-fishing-game-v3/reward.svg)](https://make.fun/bounty/best-fishing-game-20261213-1200)
 
 A complete fishing game in one HTML canvas: a single day on the lake from
 06:00 to 20:00, with the sky, water and fish all changing as the light goes.
