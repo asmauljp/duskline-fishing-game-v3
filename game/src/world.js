@@ -185,7 +185,7 @@ function landFish(state) {
   state.phaseT = 0;
   state.caughtPose = {
     species: h.species, kg: h.kg, coins: h.coins,
-    x: 600, y: 348, len: h.species.junk ? 120 : 210 + h.kg * 42, angle: -0.55,
+    x: 660, y: 348, len: h.species.junk ? 120 : 220 + h.kg * 42, angle: 0.4,
   };
   state.hooked = null;
   sfx.splash();

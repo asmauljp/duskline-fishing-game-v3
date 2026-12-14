@@ -48,9 +48,11 @@ function bodyPath(ctx, L, Hh, shape) {
   ctx.closePath();
 }
 
-function tailFin(ctx, L, Hh, sp, sil) {
-  const flow = sp.shape === 'koi' ? 1.35 : 1.0;
-  const spread = Hh * (sp.shape === 'koi' ? 0.95 : 0.78);
+function tailFin(ctx, L, Hh, sp, sil, hero) {
+  // Hero koi keeps a shorter, broader flowing tail so the whole fish fits
+  // the scene with its head turned back toward the angler.
+  const flow = sp.shape === 'koi' ? (hero ? 1.08 : 1.35) : 1.0;
+  const spread = Hh * (sp.shape === 'koi' ? (hero ? 1.02 : 0.95) : 0.78);
   ctx.beginPath();
   ctx.moveTo(-L * 0.34, -Hh * 0.08);
   ctx.bezierCurveTo(-L * 0.46, -spread * 0.75, -L * 0.56 * flow, -spread, -L * 0.62 * flow, -spread * 0.92);
@@ -102,10 +104,10 @@ function dorsalFin(ctx, L, Hh, sp, sil) {
   }
 }
 
-function sideFin(ctx, L, Hh, sp, sil, back) {
+function sideFin(ctx, L, Hh, sp, sil, back, hero) {
   const bx = back ? -L * 0.08 : L * 0.16;
   const by = back ? Hh * 0.34 : Hh * 0.16;
-  const fl = L * (sp.shape === 'koi' ? 0.24 : 0.17);
+  const fl = L * (sp.shape === 'koi' ? (hero && !back ? 0.34 : 0.24) : 0.17);
   ctx.beginPath();
   ctx.moveTo(bx, by);
   ctx.bezierCurveTo(bx - fl * 0.5, by + fl * 0.55, bx - fl * 1.05, by + fl * 0.8, bx - fl * 1.15, by + fl * 0.62);
@@ -277,9 +279,9 @@ export function drawFish(ctx, sp, x, y, len, angle, opts) {
   if (sp.shape === 'boot') { drawBoot(ctx, L, sp, sil); ctx.restore(); return; }
   if (sp.shape === 'can') { drawCan(ctx, L, sp, sil); ctx.restore(); return; }
   const Hh = L * (HEIGHT[sp.shape] || 0.32);
-  tailFin(ctx, L, Hh, sp, sil);
+  tailFin(ctx, L, Hh, sp, sil, o.hero);
   dorsalFin(ctx, L, Hh, sp, sil);
-  sideFin(ctx, L, Hh, sp, sil, true);
+  sideFin(ctx, L, Hh, sp, sil, true, o.hero);
   bodyPath(ctx, L, Hh, sp.shape);
   if (sil) {
     ctx.fillStyle = sil;
@@ -309,7 +311,7 @@ export function drawFish(ctx, sp, x, y, len, angle, opts) {
   ctx.fillStyle = sh;
   ctx.fillRect(-L * 0.55, 0, L * 1.1, Hh * 0.62);
   ctx.restore();
-  sideFin(ctx, L, Hh, sp, sil, false);
+  sideFin(ctx, L, Hh, sp, sil, false, o.hero);
   ctx.beginPath();
   ctx.moveTo(L * 0.3, -Hh * 0.42);
   ctx.bezierCurveTo(L * 0.2, -Hh * 0.1, L * 0.2, Hh * 0.18, L * 0.3, Hh * 0.44);
@@ -339,13 +341,43 @@ export function drawFish(ctx, sp, x, y, len, angle, opts) {
   ctx.arc(ex + er * 0.35, ey - er * 0.35, er * 0.34, 0, 6.29);
   ctx.fillStyle = '#fff8e8';
   ctx.fill();
-  ctx.beginPath();
-  ctx.moveTo(L * 0.5, L * 0.005);
-  ctx.quadraticCurveTo(L * 0.44, Hh * 0.12, L * 0.4, Hh * 0.16);
-  ctx.strokeStyle = 'rgba(40,30,34,0.75)';
-  ctx.lineWidth = Math.max(1.4, L * 0.01);
-  ctx.lineCap = 'round';
-  ctx.stroke();
+  if (o.openMouth) {
+    // Gaping hero mouth at the very nose: dark oval, pale lips, koi barbels.
+    // The line endpoint (mouthPos) sits on this oval, so hook meets mouth.
+    ctx.save();
+    ctx.translate(L * 0.495, L * 0.01);
+    ctx.rotate(0.18);
+    ctx.beginPath();
+    ctx.ellipse(0, 0, L * 0.045, Hh * 0.17, 0, 0, 6.29);
+    ctx.fillStyle = '#4a1620';
+    ctx.fill();
+    ctx.strokeStyle = '#fdf3e2';
+    ctx.lineWidth = Math.max(2.4, L * 0.014);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(-L * 0.012, Hh * 0.03, L * 0.024, Hh * 0.09, 0, 0, 6.29);
+    ctx.fillStyle = '#8f2f3a';
+    ctx.fill();
+    ctx.restore();
+    ctx.strokeStyle = 'rgba(253,243,226,0.95)';
+    ctx.lineWidth = Math.max(2, L * 0.009);
+    ctx.lineCap = 'round';
+    for (const s of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(L * 0.485, Hh * 0.1 * s);
+      ctx.bezierCurveTo(L * 0.55, Hh * 0.22 * s, L * 0.52, Hh * 0.42 * s,
+        L * 0.44, Hh * 0.5 * s);
+      ctx.stroke();
+    }
+  } else {
+    ctx.beginPath();
+    ctx.moveTo(L * 0.5, L * 0.005);
+    ctx.quadraticCurveTo(L * 0.44, Hh * 0.12, L * 0.4, Hh * 0.16);
+    ctx.strokeStyle = 'rgba(40,30,34,0.75)';
+    ctx.lineWidth = Math.max(1.4, L * 0.01);
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  }
   ctx.beginPath();
   ctx.moveTo(L * 0.47, -Hh * 0.1);
   ctx.bezierCurveTo(L * 0.32, -Hh * 0.6, L * 0.02, -Hh * 0.57, L * -0.2, -Hh * 0.33);

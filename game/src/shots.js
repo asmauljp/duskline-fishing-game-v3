@@ -28,12 +28,15 @@ function stageCover(state) {
   state.owned = { rod: [true, true, false], line: [true, true], bait: [true, true, false] };
   state.phase = 'caught';
   state.phaseT = 0.9;
+  // Hero pose: head turned back toward the angler (render flips the fish),
+  // mouth up-left at the end of a taut line, tail sweeping down-right
+  // into the splash. Len 372 keeps the koi dominant at thumbnail size.
   state.caughtPose = {
     species: speciesById('koi'), kg: 3.1, coins: 81,
-    x: 630, y: 332, len: 370, angle: 0.43,
+    x: 688, y: 348, len: 372, angle: 0.4,
   };
   state.displayTension = 0.58;
-  state.ripples.push({ x: 720, y: SURFACE_Y + 8, r: 120, max: 190, t: 0.7, dur: 1.6 });
+  state.ripples.push({ x: 800, y: SURFACE_Y + 8, r: 130, max: 200, t: 0.7, dur: 1.6 });
 }
 
 function stageBite(state) {
