@@ -3,10 +3,13 @@
 // glitter path, dock and angler, and the fish on the line. Everything is
 // procedural and seeded through state.decor, so staged shots are stable.
 //
-// Composition notes (v6 cover): the hero koi arcs head-up-left toward the
-// rod tip with a taut line to its mouth; its saturated vermilion tail
-// sweeps down-right over open water, clear of the boat moored low at the
-// right shore. The sun's glitter lane runs unbroken from horizon to the
+// Composition notes (v6 cover, fixer pass): the hero koi leaps in a true
+// spine arc — head raised toward the rod tip at upper left on a taut
+// line, back convex, belly hollowed — and its two-lobed vermilion-to-
+// amber tail fan sweeps right over open water, well clear of the boat
+// moored low at the right shore. The splash is droplets, foam and ripple
+// rings at the exit point, never fountain arcs, and it stays right of
+// the sun's glitter lane. The glitter lane runs unbroken from horizon to the
 // bottom edge — lily pads and surface sparkles are kept out of that lane,
 // and the koi's wavering reflection sits under the light. Clouds are thin
 // cream-and-apricot strata so the indigo-to-amber sky gradient carries the
@@ -16,6 +19,22 @@ import { SCENE_W, H, SURFACE_Y, DOCK_Y, RODS, BAITS } from './config.js';
 import { drawFish, fishMouth } from './fishart.js';
 import { speciesById } from './species.js';
 import { hashNoise } from './random.js';
+
+// Hero leap pose, shared by the fish, its reflection and the line so all
+// three always agree on where the mouth is. The staged/live pose gives a
+// centre and size; the arc itself lives here: centre lifted, body angle
+// shallowed so the fish is not a straight diagonal, and a strong negative
+// spine bend bowing the back up and hollowing the belly (see spineY in
+// fishart.js). The head ends raised toward the rod tip, the tail fan
+// trails right and slightly down, clear of the boat.
+function heroPose(p) {
+  return {
+    x: p.x - 8,
+    y: p.y - 26,
+    angle: 0.28,
+    bend: p.species.shape === 'koi' ? -0.12 : -0.07,
+  };
+}
 
 // Palette keyframes across the fishing day (minutes since midnight).
 const STOPS = [
@@ -212,46 +231,64 @@ function glitterPath(ctx, pal, t) {
 }
 
 function splashCrown(ctx, cx, cy, scale, t, seedBase) {
-  // Arcing droplets and foam thrown up where the fish breaks the surface.
-  for (let i = 0; i < 90; i++) {
-    const a = (hashNoise(seedBase + i * 1.7) - 0.5) * 2.1;
-    const dist = (0.25 + hashNoise(seedBase + i * 2.9) * 0.95) * 150 * scale;
-    const x = cx + Math.sin(a) * dist * 1.25;
-    const y = cy - Math.cos(a) * dist * (0.55 + hashNoise(seedBase + i) * 0.5) + dist * dist * 0.0011;
-    const r = 1.3 + hashNoise(seedBase + i * 4.1) * 3.4 * scale;
-    ctx.fillStyle = i % 4 === 0 ? 'rgba(255,246,230,0.95)' : 'rgba(220,238,255,0.8)';
-    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
-  }
-  ctx.strokeStyle = 'rgba(255,250,238,0.85)';
-  ctx.lineWidth = 2.4;
-  for (let i = 0; i < 14; i++) {
-    const a = -Math.PI * (0.12 + hashNoise(seedBase + i * 6.3) * 0.76);
-    const r0 = 26 * scale;
-    const r1 = (66 + hashNoise(seedBase + i * 3.3) * 74) * scale;
+  // Natural splash where the fish broke the surface: a loose plume of
+  // individual droplets (dense and coarse near the exit point, sparse
+  // mist at the edges), foam clustered on the water, and thin ripple
+  // rings spreading out. No stroked arcs — arcs read as a fountain.
+  // The plume stays compact and right of the glitter lane so the sun's
+  // path on the water is never covered.
+  for (let i = 0; i < 150; i++) {
+    const u = hashNoise(seedBase + i * 1.7) * 2 - 1; // -1..1 across plume
+    const v = hashNoise(seedBase + i * 2.9); // 0 base .. 1 crown
+    const height = (1 - Math.abs(u) * 0.72) * (34 + v * 82) * scale;
+    const x = cx + u * 96 * scale + (hashNoise(seedBase + i * 3.7) - 0.5) * 22 * scale;
+    const y = cy - height + (hashNoise(seedBase + i * 5.3) - 0.5) * 14 * scale;
+    const r = (0.9 + hashNoise(seedBase + i * 4.1) * 2.6) * scale * (1.15 - v * 0.45);
+    const alpha = 0.35 + (1 - Math.abs(u)) * 0.5;
+    ctx.fillStyle = i % 4 === 0
+      ? `rgba(255,246,230,${alpha})`
+      : `rgba(220,238,255,${alpha * 0.9})`;
     ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(a) * r0, cy + Math.sin(a) * r0 * 0.72);
-    ctx.quadraticCurveTo(
-      cx + Math.cos(a) * r1 * 0.7, cy + Math.sin(a) * r1 * 0.95,
-      cx + Math.cos(a) * r1, cy + Math.sin(a) * r1 * 0.55 + r1 * 0.3,
-    );
+    ctx.ellipse(x, y, r * 0.78, r * 1.25, u * 0.35, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Heavier drops just leaving the water at the exit point.
+  for (let i = 0; i < 34; i++) {
+    const u = hashNoise(seedBase + 400 + i * 2.3) * 2 - 1;
+    const x = cx + u * 58 * scale;
+    const y = cy - hashNoise(seedBase + 400 + i * 3.1) * 30 * scale;
+    const r = (1.8 + hashNoise(seedBase + 400 + i * 4.7) * 2.4) * scale;
+    ctx.fillStyle = 'rgba(238,248,255,0.92)';
+    ctx.beginPath();
+    ctx.ellipse(x, y, r * 0.8, r * 1.3, u * 0.3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  // Ripple rings on the surface, flattening as they spread.
+  for (let ring = 0; ring < 3; ring++) {
+    ctx.strokeStyle = `rgba(255,246,230,${0.34 - ring * 0.1})`;
+    ctx.lineWidth = 2 - ring * 0.4;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + 5 + ring * 3, (46 + ring * 28) * scale, (8 + ring * 5) * scale, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
-  // Foam ring on the surface.
-  for (let i = 0; i < 26; i++) {
+  // Foam clustered at the exit point, thinning outward.
+  for (let i = 0; i < 40; i++) {
     const a = hashNoise(seedBase + i * 8.9) * Math.PI * 2;
-    const rx = (50 + hashNoise(seedBase + i * 5.1) * 130) * scale;
-    ctx.fillStyle = 'rgba(255,252,244,0.75)';
+    const rx = (14 + Math.pow(hashNoise(seedBase + i * 5.1), 1.6) * 96) * scale;
+    ctx.fillStyle = `rgba(255,252,244,${0.85 - rx / (150 * scale)})`;
     ctx.beginPath();
-    ctx.ellipse(cx + Math.cos(a) * rx, cy + 4 + Math.abs(Math.sin(a)) * 13 * scale, 5 + hashNoise(i + seedBase) * 11, 2.2, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx + Math.cos(a) * rx, cy + 3 + Math.abs(Math.sin(a)) * 11 * scale, (4 + hashNoise(i + seedBase) * 10) * scale, 2.4 * scale, 0, 0, Math.PI * 2);
     ctx.fill();
   }
   void t;
 }
 
 function drawBoat(ctx, pal) {
-  // Moored low at the right shore, well clear of the hero's tail.
-  const x = 828;
-  const y = 502;
+  // Moored low at the right shore, shifted right and down so the hero's
+  // tail fan and the splash sit over open water with clear air between
+  // the lower lobe and the hull — no ambiguous overlap.
+  const x = 848;
+  const y = 514;
   ctx.save();
   // Reflection first, broken by the water.
   ctx.globalAlpha = 0.2;
@@ -766,8 +803,9 @@ function drawLineAndBobber(ctx, state, pose) {
   };
   if (phase === 'caught' && state.caughtPose) {
     const p = state.caughtPose;
-    const mouth = fishMouth(p.len, p.x, p.y, p.angle, true, -0.04);
-    lineTo(mouth.x, mouth.y, 2); // taut: nearly straight
+    const hp = heroPose(p);
+    const mouth = fishMouth(p.len, hp.x, hp.y, hp.angle, true, hp.bend);
+    lineTo(mouth.x, mouth.y, 1); // taut: straight from rod tip to lip
     // Hook glint at the lip.
     ctx.strokeStyle = '#e8e8e8';
     ctx.lineWidth = 2.4;
@@ -1151,10 +1189,11 @@ export function drawScene(ctx, state) {
   // The hero's reflection, wavering under the leap.
   if (state.phase === 'caught' && state.caughtPose) {
     const p = state.caughtPose;
+    const hp = heroPose(p);
     ctx.save();
     ctx.translate(0, (SURFACE_Y + 8) * 2);
     ctx.scale(1, -0.62);
-    drawFish(ctx, p.species, p.x, p.y, p.len, p.angle, { flip: true, bend: -0.04, alpha: 0.1, hero: true });
+    drawFish(ctx, p.species, hp.x, hp.y, p.len, hp.angle, { flip: true, bend: hp.bend, alpha: 0.1, hero: true });
     ctx.restore();
     // Water slices break the mirror image into shimmer.
     ctx.fillStyle = pal.water[1];
@@ -1201,19 +1240,20 @@ export function drawScene(ctx, state) {
   }
   if (state.phase === 'caught' && state.caughtPose) {
     const p = state.caughtPose;
-    splashCrown(ctx, 806, SURFACE_Y + 4, 1.05, t, 7);
-    splashCrown(ctx, 884, SURFACE_Y + 8, 0.62, t, 53);
-    // Droplets raining off the belly.
+    const hp = heroPose(p);
+    // Splash at the exit point under the tail, right of the glitter lane.
+    splashCrown(ctx, 852, SURFACE_Y + 4, 1.0, t, 7);
+    splashCrown(ctx, 914, SURFACE_Y + 8, 0.55, t, 53);
+    // Droplets raining off the hollow of the belly arc.
     for (let i = 0; i < 34; i++) {
-      const fx = 0.15 + hashNoise(i * 2.3) * 0.7;
-      const bx = p.x - Math.cos(p.angle) * p.len * (fx - 0.5) * -1 - 60 + hashNoise(i * 5.7) * 190;
-      const by = p.y + 44 + hashNoise(i * 8.1) * 92;
+      const bx = hp.x - 46 + hashNoise(i * 5.7) * 216;
+      const by = hp.y + 52 + hashNoise(i * 8.1) * 72;
       ctx.fillStyle = 'rgba(225,242,255,0.75)';
       ctx.beginPath();
       ctx.ellipse(bx, by, 1.8, 3.4, 0.12, 0, Math.PI * 2);
       ctx.fill();
     }
-    drawFish(ctx, p.species, p.x, p.y, p.len, p.angle, { flip: true, bend: -0.04, hero: true });
+    drawFish(ctx, p.species, hp.x, hp.y, p.len, hp.angle, { flip: true, bend: hp.bend, hero: true });
     // Sparkle motes around the hero at golden hour.
     if (pal.dusk && !pal.night) {
       for (let i = 0; i < 22; i++) {

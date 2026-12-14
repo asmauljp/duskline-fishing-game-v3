@@ -25,8 +25,20 @@ function halfDepth(shape, t) {
   return peak * rise * fall * peduncle;
 }
 
+// Spine arc (pose note): the centreline is a single smooth bow, zero at
+// the tail peduncle and at the mouth, peaking just past mid-body toward
+// the shoulder (t ~ 0.55). With a negative bend the bow lifts toward the
+// back, so the dorsal outline reads convex and the belly concave — the
+// classic leap arc: head raised toward the line at upper left, back
+// arched, belly hollowed, tail trailing low and behind. The exponent
+// above 1 keeps the tail tangent nearly straight (the fan flows straight
+// back instead of kinking down) while the head end curves up into the
+// mouth, so the snout points at the rod tip rather than drooping. Every
+// painter below — body, patches, fins, gill, eye, barbels — samples this
+// same spine, so the whole fish bends as one animal, never as a straight
+// body with a bent decoration.
 function spineY(len, bend, t) {
-  return bend * len * Math.sin(Math.PI * Math.pow(t, 0.85));
+  return bend * len * Math.sin(Math.PI * Math.pow(t, 1.15));
 }
 
 function bodyPath(ctx, sp, len, bend) {
@@ -52,8 +64,8 @@ function bodyPath(ctx, sp, len, bend) {
 function tailFin(ctx, sp, len, bend, hero) {
   const bx = -len * 0.36;
   const by = spineY(len, bend, 0.02);
-  const reach = len * (sp.shape === 'koi' ? 0.26 : 0.24);
-  const spread = len * (sp.shape === 'koi' ? 0.185 : 0.17);
+  const reach = len * (sp.shape === 'koi' ? 0.24 : 0.24);
+  const spread = len * (sp.shape === 'koi' ? 0.2 : 0.17);
   const grad = ctx.createLinearGradient(bx, by, bx - reach, by);
   if (sp.shape === 'koi') {
     // Saturated vermilion-to-amber flowing tail: the hero's flag.
@@ -67,6 +79,70 @@ function tailFin(ctx, sp, len, bend, hero) {
   }
   ctx.fillStyle = grad;
   ctx.globalAlpha *= hero ? 0.97 : 0.9;
+  if (sp.shape === 'koi') {
+    // Two-lobed flowing fan, drawn as ONE silhouette with a deep notch
+    // so it can never collapse into a single blade: the upper lobe is
+    // long and sweeps back-and-up, the lower lobe shorter and curls
+    // back-and-down, and the V between them stays open water. In the
+    // hero pose (flipped, head upper-left) this throws both lobes out
+    // to the right, clear of the boat below. A paler veil copy offset
+    // a few degrees sells the trailing, water-silk motion.
+    const fan = (lift, shrink) => {
+      const r = reach * shrink;
+      const s = spread * shrink;
+      ctx.beginPath();
+      ctx.moveTo(bx + len * 0.015, by - len * 0.018);
+      // Upper lobe: out along the back edge to a rounded point.
+      ctx.bezierCurveTo(
+        bx - r * 0.34, by - s * 0.62 + lift,
+        bx - r * 0.72, by - s * 1.04 + lift,
+        bx - r * 1.04, by - s * 0.98 + lift,
+      );
+      // Inner edge of the upper lobe, falling into the notch.
+      ctx.bezierCurveTo(
+        bx - r * 0.88, by - s * 0.58 + lift,
+        bx - r * 0.66, by - s * 0.3 + lift,
+        bx - r * 0.52, by - s * 0.06 + lift,
+      );
+      // Inner edge of the lower lobe, out of the notch.
+      ctx.bezierCurveTo(
+        bx - r * 0.68, by + s * 0.16 + lift,
+        bx - r * 0.84, by + s * 0.38 + lift,
+        bx - r * 0.94, by + s * 0.64 + lift,
+      );
+      // Lower lobe tip and its belly edge back to the peduncle.
+      ctx.bezierCurveTo(
+        bx - r * 0.72, by + s * 0.52 + lift,
+        bx - r * 0.36, by + s * 0.34 + lift,
+        bx + len * 0.015, by + len * 0.02,
+      );
+      ctx.closePath();
+      ctx.fill();
+    };
+    ctx.globalAlpha *= 0.45;
+    fan(-len * 0.02, 1.04);
+    ctx.globalAlpha /= 0.45;
+    fan(0, 1);
+    // Rays fanning to both lobe tips and the notch, so the fork reads
+    // even where the gradient is brightest.
+    ctx.strokeStyle = 'rgba(120,20,8,0.5)';
+    ctx.lineWidth = Math.max(1, len * 0.006);
+    const rayEnds = [
+      [-1.0, -0.94], [-0.86, -0.66], [-0.58, -0.14],
+      [-0.8, 0.34], [-0.92, 0.6],
+    ];
+    for (const [fx, fy] of rayEnds) {
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.quadraticCurveTo(
+        bx + fx * reach * 0.55, by + fy * spread * 0.72,
+        bx + fx * reach, by + fy * spread,
+      );
+      ctx.stroke();
+    }
+    ctx.globalAlpha /= hero ? 0.97 : 0.9;
+    return;
+  }
   for (const side of [-1, 1]) {
     ctx.beginPath();
     ctx.moveTo(bx, by);
@@ -111,7 +187,7 @@ function sideFins(ctx, sp, len, bend) {
     const t = d0 + (d1 - d0) * (i / 10);
     const x = -len * 0.38 + len * 0.88 * t;
     const top = spineY(len, bend, t) - halfDepth(sp.shape, t) * len;
-    const lift = Math.sin((i / 10) * Math.PI) * len * (sp.shape === 'round' ? 0.075 : sp.shape === 'koi' ? 0.038 : 0.055);
+    const lift = Math.sin((i / 10) * Math.PI) * len * (sp.shape === 'round' ? 0.075 : sp.shape === 'koi' ? 0.024 : 0.055);
     if (i === 0) ctx.moveTo(x, top + 2); else ctx.lineTo(x, top - lift);
   }
   for (let i = 10; i >= 0; i--) {
@@ -121,13 +197,15 @@ function sideFins(ctx, sp, len, bend) {
   }
   ctx.closePath();
   ctx.fill();
-  // Pectoral fin, swept back like a wing.
+  // Pectoral fin, swept back like a wing; the koi's is longer and more
+  // translucent, trailing along the hollow of the belly arc.
   const px = len * 0.2;
   const py = spineY(len, bend, 0.66) + len * 0.045;
+  const sweep = sp.shape === 'koi' ? 1.12 : 1;
   ctx.beginPath();
   ctx.moveTo(px, py);
-  ctx.bezierCurveTo(px - len * 0.1, py + len * 0.02, px - len * 0.17, py + len * 0.1, px - len * 0.19, py + len * 0.16);
-  ctx.bezierCurveTo(px - len * 0.1, py + len * 0.13, px - len * 0.03, py + len * 0.09, px + len * 0.015, py + len * 0.05);
+  ctx.bezierCurveTo(px - len * 0.1 * sweep, py + len * 0.02, px - len * 0.17 * sweep, py + len * 0.1 * sweep, px - len * 0.19 * sweep, py + len * 0.16 * sweep);
+  ctx.bezierCurveTo(px - len * 0.1 * sweep, py + len * 0.13 * sweep, px - len * 0.03, py + len * 0.09, px + len * 0.015, py + len * 0.05);
   ctx.closePath();
   ctx.fill();
   // Pelvic fin under the belly.
@@ -158,15 +236,23 @@ function markings(ctx, sp, len, bend) {
       [0.42, 0.025, 0.036, 0.032, 0.2],
       [-0.3, 0.015, 0.04, 0.032, 0.5],
       [0.02, -0.085, 0.05, 0.036, 0.1],
+      [-0.13, -0.075, 0.038, 0.028, -0.2],
+      [0.34, 0.05, 0.03, 0.024, 0.35],
     ];
     for (const [fx, fy, rx, ry, rot] of patches) {
-      const g = ctx.createRadialGradient(fx * len, fy * len, 1, fx * len, fy * len, rx * len);
+      // Gradient centre must sit on the spine-shifted patch centre, or a
+      // strong arc leaves only a saturated crescent at the patch's edge.
+      const cy = fy * len + spineY(len, bend, (fx + 0.38) / 0.88);
+      const g = ctx.createRadialGradient(fx * len, cy, 1, fx * len, cy, rx * len);
       g.addColorStop(0, '#e03a20');
       g.addColorStop(0.75, '#d92f1b');
       g.addColorStop(1, 'rgba(217,47,27,0.55)');
       ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.ellipse(fx * len, fy * len + spineY(len, bend, fx + 0.38), rx * len, ry * len, rot, 0, Math.PI * 2);
+      // Patch centres ride the same spine arc as the body (t maps the
+      // body span -0.38..0.50 of len onto 0..1), so a strong leap bend
+      // carries the markings with the flank instead of stranding them.
+      ctx.ellipse(fx * len, cy, rx * len, ry * len, rot, 0, Math.PI * 2);
       ctx.fill();
     }
   } else if (sp.id === 'perch' || sp.id === 'carp') {
